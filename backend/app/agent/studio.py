@@ -11,7 +11,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 from sqlalchemy import func, select
 
-from backend.app.agent.llm import GeminiChatModel, LLMResponse
+from backend.app.agent.llm import LLMResponse, build_chat_model
 from backend.app.agent.prompts import build_system_prompt
 from backend.app.config import get_settings
 from backend.app.db import Base, get_engine, get_session_factory
@@ -214,7 +214,7 @@ async def agent_node(state: StudioState) -> dict[str, Any]:
         pending_high_value=state.get("pending_high_value", False),
     )
 
-    llm = GeminiChatModel(get_settings())
+    llm = build_chat_model(get_settings())
     resp: LLMResponse = await llm.generate_step(
         system_prompt=system_prompt,
         contents=_messages_to_contents(msgs),

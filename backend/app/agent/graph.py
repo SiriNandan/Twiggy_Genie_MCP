@@ -6,7 +6,7 @@ from langgraph.graph import END, StateGraph
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.agent.llm import GeminiChatModel, LLMResponse, estimate_cost_usd
+from backend.app.agent.llm import LLMResponse, build_chat_model, estimate_cost_usd
 from backend.app.agent.mcp_client import MCPToolBridge
 from backend.app.agent.prompts import build_system_prompt
 from backend.app.config import get_settings
@@ -115,7 +115,7 @@ async def run_agent_turn_stream(
     ]
     history_contents.append({"role": "user", "content": message})
 
-    llm = llm_override or GeminiChatModel(get_settings())
+    llm = llm_override or build_chat_model(get_settings())
 
     emitted_events: list[dict[str, Any]] = []
 

@@ -3,7 +3,14 @@ from typing import Any
 import httpx
 import pytest
 
-from backend.app.agent.llm import LLMResponse, build_genai_client
+from backend.app.agent.llm import (
+    GROQ_CHAT_URL,
+    OPENROUTER_CHAT_URL,
+    LLMResponse,
+    OpenAICompatibleChatModel,
+    build_chat_model,
+    build_genai_client,
+)
 from backend.app.config import Settings
 from backend.app.main import create_app
 
@@ -197,3 +204,53 @@ def test_llm_client_dual_mode_switch():
     except Exception as exc:
         # In sandbox without gcloud ADC credentials, google-auth DefaultCredentialsError proves vertex branch ran
         assert "credentials" in str(exc).lower() or "project" in str(exc).lower()
+
+
+def test_build_chat_model_groq_and_openrouter():
+    s_groq = Settings(
+        llm_provider="groq",
+        groq_api_key="gsk_test_123",
+        groq_model="llama-3.3-70b-versatile",
+    )
+    m_groq = build_chat_model(s_groq)
+    assert isinstance(m_groq, OpenAICompatibleChatModel)
+    assert m_groq.base_url == GROQ_CHAT_URL
+    assert m_groq.api_key == "gsk_test_123"
+    assert m_groq.model == "llama-3.3-70b-versatile"
+
+    s_or = Settings(
+        llm_provider="openrouter",
+        openrouter_api_key="sk-or-test-456",
+        openrouter_model="meta-llama/llama-3.3-70b-instruct",
+    )
+    m_or = build_chat_model(s_or)
+    assert isinstance(m_or, OpenAICompatibleChatModel)
+    assert m_or.base_url == OPENROUTER_CHAT_URL
+    assert m_or.api_key == "sk-or-test-456"
+
+    msgs = m_groq._build_messages(
+        "sys",
+        [
+            {"role": "user", "content": "hi"},
+            {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "search_restaurants", "arguments": "{}"},
+                    }
+                ],
+            },
+            {"role": "user", "tool_results": [{"name": "search_restaurants", "result": {"ok": True}}]},
+        ],
+    )
+    assert msgs[0] == {"role": "system", "content": "sys"}
+    assert msgs[2]["role"] == "assistant"
+    assert msgs[3] == {
+        "role": "tool",
+        "tool_call_id": "call_1",
+        "name": "search_restaurants",
+        "content": '{"ok": true}',
+    }

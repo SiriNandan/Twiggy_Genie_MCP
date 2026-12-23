@@ -18,8 +18,13 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 1440
 
-    # LLM settings: "gemini_api" (AI Studio API key) or "vertex_ai" (GCP Service Account)
-    llm_provider: str = "gemini_api"
+    # LLM settings: "groq", "openrouter", "gemini_api" (AI Studio API key), or "vertex_ai" (GCP Service Account)
+    llm_provider: str = "groq"
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
+    openrouter_api_key: str = ""
+    openrouter_model: str = "meta-llama/llama-3.3-70b-instruct"
+    llm_base_url: str = ""
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     gcp_project_id: str = ""

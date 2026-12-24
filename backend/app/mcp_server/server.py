@@ -41,6 +41,7 @@ async def search_restaurants(
     city: str | None = None,
     cuisine: str | None = None,
     max_price: int | None = None,
+    max_total: int | None = None,
     min_rating: float | None = None,
     max_eta: int | None = None,
     spice_level: int | None = None,
@@ -49,7 +50,7 @@ async def search_restaurants(
     query: str | None = None,
     limit: int = 10,
 ) -> dict[str, Any]:
-    """Search open restaurants matching the user's diet, allergens, cuisine, budget, spice level, and max delivery ETA."""
+    """Search open restaurants matching the user's diet, allergens, cuisine, budget, spice level, and max delivery ETA. When the user states a budget (e.g. 'under Rs. 300'), pass max_total (all-in total including 5% GST and Rs. 29 delivery), not max_price (raw dish price)."""
     async with get_session_factory()() as db:
         user = await get_authenticated_mcp_user(db)
         return await search_restaurants_service(
@@ -58,6 +59,7 @@ async def search_restaurants(
             city=city,
             cuisine=cuisine,
             max_price=max_price,
+            max_total=max_total,
             min_rating=min_rating,
             max_eta=max_eta,
             spice_level=spice_level,
@@ -73,13 +75,14 @@ async def search_restaurants(
 async def get_menu(
     restaurant_id: str,
     max_price: int | None = None,
+    max_total: int | None = None,
     spice_level: int | None = None,
     min_spice_level: int | None = None,
     max_spice_level: int | None = None,
     query: str | None = None,
     include_ineligible: bool = False,
 ) -> dict[str, Any]:
-    """Retrieve a restaurant's menu filtered for the user's dietary profile and declared allergens."""
+    """Retrieve a restaurant's menu filtered for the user's dietary profile and declared allergens. When the user states a budget (e.g. 'under Rs. 300'), pass max_total (all-in total including 5% GST and Rs. 29 delivery), not max_price (raw dish price)."""
     async with get_session_factory()() as db:
         user = await get_authenticated_mcp_user(db)
         try:
@@ -89,6 +92,7 @@ async def get_menu(
                 restaurant_id,
                 include_ineligible=include_ineligible,
                 max_price=max_price,
+                max_total=max_total,
                 spice_level=spice_level,
                 min_spice_level=min_spice_level,
                 max_spice_level=max_spice_level,

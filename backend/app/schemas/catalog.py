@@ -22,6 +22,8 @@ class RestaurantOut(BaseModel):
 class RestaurantSearchResponse(BaseModel):
     restaurants: list[RestaurantOut]
     total_found: int
+    empty_reason: str | None = None
+    suggestion: str | None = None
 
 
 class DishOut(BaseModel):

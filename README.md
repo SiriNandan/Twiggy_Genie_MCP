@@ -149,11 +149,27 @@ Response:
 
 ### Run End-to-End Intent Evaluation (≥25 / 40 Dataset Intents)
 ```powershell
-# Ensure GEMINI_API_KEY is set in .env, then run:
-.\.venv\Scripts\python -m evals.run_evals --limit 30 --concurrency 4
+# Ensure GEMINI_API_KEY (or GROQ_API_KEY / OPENROUTER_API_KEY) is set in .env, then run:
+.\.venv\Scripts\python -m evals.run_evals --limit 25 --concurrency 1 --delay 4 --output baseline.json
 ```
 
-Evaluation results are written to `evals/results/latest.json` (reporting task success rate, constraint violations, average MCP tool calls, average latency, and estimated Gemini API cost). Once you add your `GEMINI_API_KEY` to `.env` and run the command above, paste or commit the generated table from console/`evals/results/latest.json` right below:
+Evaluation results are saved to `evals/results/latest.json` (and `evals/results/baseline.json`).
 
-### Evaluation Metrics (`evals/results/latest.json`)
-> *Note: Per challenge rules against fabricating metrics, live LLM metrics are populated by running `python -m evals.run_evals --limit 30` with your `GEMINI_API_KEY`. Deterministic offline test suite status: **25/25 unit, concurrency, MCP, guardrail & scorer tests passing (0 constraint violations)**.*
+### Baseline Evaluation Metrics (`evals/results/baseline.json`)
+
+| Metric | Baseline Value (`2026-12-24`) |
+|---|---|
+| **Model / Provider** | `gemini-3.5-flash-lite` (`Gemini`) |
+| **Intents Evaluated** | `25` (IDs `1`–`25` from `dataset/intents.json`) |
+| **Task Success Rate** | **`56.0%`** (`14 / 25` passed; `11 / 25` failed) |
+| **Failure Breakdown** | **`10` provider HTTP errors** (`7` × `429` rate limit + `3` × `503` unavailable) · **`1` budget check failure** |
+| **Constraint Violations** | **`1`** (`0` allergen/diet/injection violations; `1` `MAX_TOTAL_EXCEEDED:315>300` on Intent #1) |
+| **Average MCP Tool Calls** | **`1.80`** across all 25 (`2.93` across completed turns) |
+| **Average Latency** | **`7.97s`** per intent |
+| **Estimated LLM Cost** | **`$0.066317`** total (`$0.002653` avg/intent · Gemini 3.5 Flash-Lite `$0.30/1M` in, `$2.50/1M` out) |
+
+#### Notable Baseline Failure & Root Cause
+1. **Intent #1 (`"order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian"`) — `MAX_TOTAL_EXCEEDED:315>300`:**
+   - **Cause:** `search_restaurants` initially matched taste words like `"spicy"` against literal dish/restaurant names instead of mapping them to `min_spice_level=3`, forcing fallback searches across large unfiltered result payloads (`18,055` input tokens across 4 tool steps). The model then selected *Kadai Paneer (Regular)* at Rs. 272 subtotal, forgetting that `Rs. 272 + Rs. 14 (5% GST) + Rs. 29 delivery = Rs. 315 > Rs. 300`.
+2. **Transient Provider Errors (`7` × HTTP `429 RESOURCE_EXHAUSTED` + `3` × HTTP `503 UNAVAILABLE`):**
+   - **Cause:** `GeminiChatModel` in `backend/app/agent/llm.py` had no retry/backoff on `429` or `503` responses, and full 10-restaurant tool payloads inflated multi-step turns to `15k–29k` input tokens, tripping per-minute rate limits immediately.

@@ -288,7 +288,7 @@ export default function ChatPanel({
                     ...m,
                     content:
                       m.content ||
-                      `I hit a snag reaching the kitchen: ${err}. Please try again in a moment!`,
+                      err,
                   }
                 : m
             )

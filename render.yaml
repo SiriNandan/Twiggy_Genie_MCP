@@ -22,7 +22,7 @@ services:
       - key: LLM_FALLBACK_PROVIDER
         value: ""
       - key: GROQ_API_KEY
-        sync: false
+        value: ""
       - key: CORS_ORIGINS
         value: "*"
       - key: ORDER_SIM_STEP_SECONDS

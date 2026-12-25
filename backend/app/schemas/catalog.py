@@ -1,6 +1,14 @@
-from typing import Any
-
 from pydantic import BaseModel
+
+
+class MatchingDishPreviewOut(BaseModel):
+    id: str
+    name: str
+    price: int
+    spice_level: int
+    eta_minutes: int
+    rating: float
+    allergens: list[str] = []
 
 
 class RestaurantOut(BaseModel):
@@ -16,7 +24,7 @@ class RestaurantOut(BaseModel):
     distance_km: float
     eta_minutes: int
     min_dish_price: int | None = None
-    matching_dishes_preview: list[dict[str, Any]] = []
+    matching_dishes_preview: list[MatchingDishPreviewOut] = []
 
 
 class RestaurantSearchResponse(BaseModel):
@@ -24,6 +32,20 @@ class RestaurantSearchResponse(BaseModel):
     total_found: int
     empty_reason: str | None = None
     suggestion: str | None = None
+
+
+class MenuRestaurantOut(BaseModel):
+    id: str
+    name: str
+    city: str
+    cuisine: str
+    description: str
+    rating: float
+    open_hours: str
+    is_open: bool
+    price_band: int
+    distance_km: float
+    eta_minutes: int
 
 
 class DishOut(BaseModel):
@@ -43,5 +65,5 @@ class DishOut(BaseModel):
 
 
 class MenuResponse(BaseModel):
-    restaurant: dict[str, Any]
+    restaurant: MenuRestaurantOut
     dishes: list[DishOut]

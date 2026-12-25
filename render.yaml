@@ -18,7 +18,11 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
+      - key: LLM_FALLBACK_PROVIDER
+        value: ""
+      - key: GROQ_API_KEY
+        sync: false
       - key: CORS_ORIGINS
         value: "*"
       - key: ORDER_SIM_STEP_SECONDS

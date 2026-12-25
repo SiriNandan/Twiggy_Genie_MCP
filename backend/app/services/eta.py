@@ -1,3 +1,13 @@
+"""Canonical delivery ETA calculation shared across catalog, cart, orders, and MCP.
+
+Formula:
+- Great-circle distance `dist_km` via Haversine (`EARTH_RADIUS_KM = 6371.0`).
+- `travel_minutes = max(5, round(dist_km * 2.2))` (`2.2 min/km`, ~27.3 km/h city speed, 5 min floor).
+- Dish ETA: `dish.prep_minutes + travel_minutes`.
+- Restaurant summary ETA: `min(eligible dish.prep_minutes) + travel_minutes`.
+- Cart / Order ETA: `max(cart_item.prep_minutes) + travel_minutes`.
+"""
+
 import math
 
 EARTH_RADIUS_KM = 6371.0

@@ -7,16 +7,57 @@ from backend.app.services.catalog_service import (
     dish_total_with_fees,
     extract_query_filters,
 )
-from backend.app.services.eta import calculate_eta_minutes, haversine_km
+from backend.app.services.eta import (
+    MIN_TRAVEL_MINUTES,
+    MINUTES_PER_KM,
+    calculate_eta_minutes,
+    calculate_travel_minutes,
+    haversine_km,
+)
 
 
 def test_eta_formula():
-    dist = haversine_km(12.9716, 77.5946, 12.9716, 77.5946)
-    assert dist == 0.0
+    assert MINUTES_PER_KM == 2.2
+    assert MIN_TRAVEL_MINUTES == 5
+
+    # Zero distance enforces 5-minute minimum travel floor
+    dist_zero = haversine_km(12.9716, 77.5946, 12.9716, 77.5946)
+    assert dist_zero == 0.0
+    assert calculate_travel_minutes(12.9716, 77.5946, 12.9716, 77.5946) == 5
+    assert calculate_eta_minutes(12.9716, 77.5946, 12.9716, 77.5946, prep_minutes=12) == 17
+
+    # ~10.0 km north (~0.08993 deg latitude): travel = round(10.0 * 2.2) = 22 min (not 27 min at 22 km/h)
+    dist_10k = haversine_km(12.9716, 77.5946, 13.06153, 77.5946)
+    assert 9.95 <= dist_10k <= 10.05
+    assert calculate_travel_minutes(12.9716, 77.5946, 13.06153, 77.5946) == 22
+    assert calculate_eta_minutes(12.9716, 77.5946, 13.06153, 77.5946, prep_minutes=15) == 37
+
     eta_near = calculate_eta_minutes(12.9716, 77.5946, 12.9750, 77.5980, prep_minutes=12)
     eta_far = calculate_eta_minutes(12.9716, 77.5946, 13.0800, 77.7000, prep_minutes=12)
     assert eta_near >= 17  # 12 prep + min 5 travel
     assert eta_far > eta_near
+
+
+@pytest.mark.asyncio
+async def test_cart_eta_uses_max_prep_plus_canonical_travel(seeded_engine):
+    app = create_app()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        tok = (await client.post("/api/eval/token", json={"diet": "nonveg", "city": "Bengaluru"})).json()["token"]
+        headers = {"Authorization": f"Bearer {tok}"}
+
+        menu = (await client.get("/api/restaurants/R001/menu", headers=headers)).json()
+        dishes = menu["dishes"]
+        slow_dish = max(dishes, key=lambda d: d["prep_minutes"])
+        fast_dish = min(dishes, key=lambda d: d["prep_minutes"])
+
+        await client.post("/api/cart/items", json={"dish_id": fast_dish["id"], "quantity": 1}, headers=headers)
+        cart_both = (
+            await client.post("/api/cart/items", json={"dish_id": slow_dish["id"], "quantity": 1}, headers=headers)
+        ).json()
+        # Dish ETA on the menu already equals dish.prep_minutes + travel_minutes for R001,
+        # so adding a faster dish alongside slow_dish keeps cart ETA == slow_dish["eta_minutes"].
+        assert cart_both["eta_minutes"] == slow_dish["eta_minutes"]
 
 
 @pytest.mark.asyncio

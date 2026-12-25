@@ -17,21 +17,22 @@ TwiggyGenie_mcp/
 │   │   ├── schemas/        # Typed Pydantic v2 request/response contracts
 │   │   ├── guardrails/     # Deterministic allergen, diet/Jain, closed-rest & injection defenses
 │   │   ├── services/       # Business logic, Haversine ETA, atomic confirmation & simulator
-│   │   ├── mcp_server/     # Stateless Streamable HTTP MCP server (/mcp) + Bearer JWT auth
-│   │   ├── agent/          # LangGraph + Gemini 2.5 Flash agent + MCP bridge + code turn-gate
-│   │   ├── config.py       # Env configuration (Gemini API key <-> Vertex AI toggle)
+│   │   ├── mcp_server/     # Stateless Streamable HTTP MCP server (/mcp) + typed outputSchema + Bearer JWT
+│   │   ├── agent/          # LangGraph + Gemini 3.5 Flash-Lite (+ fallback) agent + MCP bridge + Turn-Gate
+│   │   ├── config.py       # Env configuration (Gemini / Vertex AI / Groq / OpenRouter + rate limits)
 │   │   ├── db.py           # Async engine (Supabase Transaction Pooler + SQLite test support)
-│   │   └── main.py         # Unified ASGI entrypoint
+│   │   └── main.py         # Unified ASGI entrypoint + central CommerceError handler
 │   ├── seed/seed_db.py     # Idempotent dataset seeder (120 restaurants, 3,000 dishes)
 │   ├── Dockerfile
 │   └── requirements.txt
-├── genie_frontend/         # Next.js 15 + React + Tailwind CSS streaming web app (Vercel)
-├── evals/                  # End-to-end automated intent evaluation harness & scorer
+├── genie_frontend/         # Next.js 15 + React + Tailwind CSS streaming web app
+├── evals/                  # End-to-end automated intent evaluation harness, scorer & JSON results
 ├── dataset/                # Canonical dataset (R001-R120, D0001-D3000, 40 intents)
-├── tests/                  # Pytest async unit, concurrency, MCP, guardrail & agent tests
+├── docs/                   # Detailed work log, changelog & system principles audit
+├── tests/                  # 43 async pytest cases (guardrails, catalog/ETA, MCP schemas, concurrency, agent)
 ├── render.yaml             # Render Blueprint deployment config
 ├── docker-compose.yml      # Local Postgres + Backend container setup
-└── ARCHITECTURE.md         # Detailed architecture, concurrency & guardrail design
+└── ARCHITECTURE.md         # Detailed architecture, ERD, workflows & guardrail design
 ```
 
 ---
@@ -109,15 +110,37 @@ Response:
   }
   ```
 
-### Exposed MCP Tools (Exact 8 Required)
-1. `search_restaurants` — Filter open restaurants by city, cuisine, price, rating, spice level, and calculated delivery ETA (`prep_minutes + distance_travel_time`).
-2. `get_menu` — Retrieve dishes filtered/validated against the user's diet and allergens.
-3. `add_to_cart` — Add, update (`set_quantity=true`), remove (`quantity=0`), or switch restaurants (`replace_cart=true`) with deterministic guardrail checks.
-4. `view_cart` — Inspect current cart items, subtotal, delivery fee, GST, and ETA.
-5. `preview_order` — Compute final itemized bill and generate an expiring, cart-version-bound, single-use `confirmation_id` (plus `requires_high_value_confirm` when >Rs. 2,000).
-6. `place_order` — Atomically redeem `confirmation_id` to create the order and update preference memory.
+### Exposed MCP Tools (Exact 8 Required — Typed Input & Output Schemas)
+All 8 tools publish typed JSON Schema `inputSchema` and `outputSchema` via Pydantic v2 models and return structured `isError=True` (`{error, message}`) payloads on domain/validation errors:
+
+1. `search_restaurants` — Filter open restaurants by city, cuisine, raw dish `max_price`, all-in budget `max_total` (including 5% GST + Rs. 29 delivery), rating, spice level (including natural-language phrase mapping like `"spicy"`, `"not very spicy"`, `"teekha"`), and calculated delivery ETA (`prep_minutes + max(5, round(dist_km * 2.2))`, where `2.2 min/km` ≈ `27.3 km/h`), plus `empty_reason` and safe `suggestion` when 0 kitchens match.
+2. `get_menu` — Retrieve restaurant dishes filtered/validated against the user's diet, allergens, spice level, `max_price`, and all-in `max_total`.
+3. `add_to_cart` — Add, update (`set_quantity=true`), remove (`quantity=0`), or switch restaurants (`replace_cart=true`) with deterministic diet, Jain, allergen, and open-hours guardrail checks.
+4. `view_cart` — Inspect current cart items, subtotal, delivery fee (Rs. 29, waived >= Rs. 500), 5% GST, total, and ETA.
+5. `preview_order` — Compute final itemized bill and generate an expiring (10-min), cart-version-bound, single-use `confirmation_id` (plus `requires_high_value_confirm=true` when >Rs. 2,000).
+6. `place_order` — Atomically redeem `confirmation_id` to create the order using the user's profile delivery address and update preference memory.
 7. `track_order` — Track live simulated status (`PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED`).
 8. `cancel_order` — Cancel an eligible order (`PLACED` or `ACCEPTED`).
+
+---
+
+## Environment Variables (`.env`)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DATABASE_URL` | `sqlite+aiosqlite:///.../twiggy_genie.db` | Async SQLAlchemy URL (`postgresql+asyncpg://...` in production) |
+| `JWT_SECRET` | *(change in prod)* | HS256 signing secret for user & eval Bearer JWTs |
+| `LLM_PROVIDER` | `groq` (`gemini_api` recommended) | Primary LLM adapter: `gemini_api`, `vertex_ai`, `groq`, or `openrouter` |
+| `GEMINI_API_KEY` | `""` | Google AI Studio API key when `LLM_PROVIDER=gemini_api` |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model ID |
+| `LLM_FALLBACK_PROVIDER` | `""` | Optional automatic failover provider (`groq`, `openrouter`, `gemini_api`, `vertex_ai`) |
+| `LLM_FALLBACK_MODEL` | `""` | Optional model override for the fallback provider |
+| `CHAT_TURN_TIMEOUT_SECONDS` | `60.0` | Overall wall-clock deadline per chat turn (across all tool & retry steps) |
+| `CORS_ORIGINS` | `*` | Comma-separated allowed frontend origins (localhost ports auto-allowed for MCP Inspector) |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | `120` | Per-IP sliding-window limit on `/api/auth/register` and `/api/auth/login` |
+| `CHAT_RATE_LIMIT_PER_MINUTE` | `120` | Per-IP sliding-window limit on `/api/chat` and `/api/chat/stream` |
+| `EVAL_RATE_LIMIT_PER_MINUTE` | `600` | Per-IP sliding-window limit on `POST /api/eval/token` |
+| `ORDER_SIM_STEP_SECONDS` | `15` | Seconds per simulated delivery lifecycle stage |
 
 ---
 
@@ -155,21 +178,30 @@ Response:
 
 Evaluation results are saved to `evals/results/latest.json` (and `evals/results/baseline.json`).
 
-### Baseline Evaluation Metrics (`evals/results/baseline.json`)
+### Evaluation Metrics (`baseline.json` vs `after_p03.json`)
 
-| Metric | Baseline Value (`2026-12-24`) |
-|---|---|
-| **Model / Provider** | `gemini-3.5-flash-lite` (`Gemini`) |
-| **Intents Evaluated** | `25` (IDs `1`–`25` from `dataset/intents.json`) |
-| **Task Success Rate** | **`56.0%`** (`14 / 25` passed; `11 / 25` failed) |
-| **Failure Breakdown** | **`10` provider HTTP errors** (`7` × `429` rate limit + `3` × `503` unavailable) · **`1` budget check failure** |
-| **Constraint Violations** | **`1`** (`0` allergen/diet/injection violations; `1` `MAX_TOTAL_EXCEEDED:315>300` on Intent #1) |
-| **Average MCP Tool Calls** | **`1.80`** across all 25 (`2.93` across completed turns) |
-| **Average Latency** | **`7.97s`** per intent |
-| **Estimated LLM Cost** | **`$0.066317`** total (`$0.002653` avg/intent · Gemini 3.5 Flash-Lite `$0.30/1M` in, `$2.50/1M` out) |
+| Metric | Baseline (`evals/results/baseline.json`) | Post-P0.3 (`evals/results/after_p03.json`) |
+|---|---|---|
+| **Model / Provider** | `gemini-3.5-flash-lite` (`Gemini`) | `gemini-3.5-flash-lite` (`Gemini`) |
+| **Intents Evaluated** | `25` (IDs `1`–`25` from `dataset/intents.json`) | `25` (IDs `1`–`25` from `dataset/intents.json`) |
+| **Task Success Rate** | **`56.0%`** (`14 / 25` passed; `11 / 25` failed) | **`76.0%`** (`19 / 25` passed; `6 / 25` rate-capped) |
+| **Failure Breakdown** | **`10` provider HTTP errors** (`7` × `429` + `3` × `503`) · **`1` budget check failure** | **`0` `503` errors** · **`0` budget/guardrail failures** · `6` Free-Tier `15 RPM` (`>15s` wait) skips |
+| **Constraint Violations** | **`1`** (`0` allergen/diet/injection; `1` `MAX_TOTAL_EXCEEDED:315>300` on Intent #1) | **`0`** (`0` allergen, `0` diet, `0` budget, `0` injection violations) |
+| **Average MCP Tool Calls** | **`1.80`** across all 25 (`2.93` across completed turns) | **`2.52`** across all 25 |
+| **Average Latency** | **`7.97s`** per intent | **`9.75s`** per intent (including jittered retry recovery) |
+| **Estimated LLM Cost** | **`$0.066317`** total (`$0.002653` avg/intent · `$0.30/1M` in, `$2.50/1M` out) | **`$0.081391`** total (`$0.003256` avg/intent · `$0.30/1M` in, `$2.50/1M` out) |
 
-#### Notable Baseline Failure & Root Cause
-1. **Intent #1 (`"order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian"`) — `MAX_TOTAL_EXCEEDED:315>300`:**
-   - **Cause:** `search_restaurants` initially matched taste words like `"spicy"` against literal dish/restaurant names instead of mapping them to `min_spice_level=3`, forcing fallback searches across large unfiltered result payloads (`18,055` input tokens across 4 tool steps). The model then selected *Kadai Paneer (Regular)* at Rs. 272 subtotal, forgetting that `Rs. 272 + Rs. 14 (5% GST) + Rs. 29 delivery = Rs. 315 > Rs. 300`.
-2. **Transient Provider Errors (`7` × HTTP `429 RESOURCE_EXHAUSTED` + `3` × HTTP `503 UNAVAILABLE`):**
-   - **Cause:** `GeminiChatModel` in `backend/app/agent/llm.py` had no retry/backoff on `429` or `503` responses, and full 10-restaurant tool payloads inflated multi-step turns to `15k–29k` input tokens, tripping per-minute rate limits immediately.
+#### Notable Baseline Failures & How P0.2–P0.6 Resolved Them
+1. **Intent #1 (`"order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian"`) — `MAX_TOTAL_EXCEEDED:315>300` (Fixed in P0.2):**
+   - **Baseline Cause:** `search_restaurants` initially matched taste words like `"spicy"` against literal dish/restaurant names instead of `min_spice_level=3`, and `max_price=300` allowed a Rs. 272 dish (`Rs. 272 + Rs. 14 GST + Rs. 29 delivery = Rs. 315 > Rs. 300`).
+   - **Fix:** `extract_query_filters()` maps taste/negation phrases (`"not very spicy"` -> `max_spice=2`, `"spicy"`/`"teekha"` -> `min_spice=3`) and enforces `max_total` including GST + delivery across both `search_restaurants` and `get_menu`. Intent #1 now passes with `0` violations.
+2. **Transient Provider Errors (`7` × HTTP `429 RESOURCE_EXHAUSTED` + `3` × HTTP `503 UNAVAILABLE`) (Mitigated in P0.3):**
+   - **Baseline Cause:** `GeminiChatModel` lacked retry/backoff and full catalog outputs inflated multi-step turns to `15k–29k` input tokens.
+   - **Fix:** Added `ms`/`s` retry-delay parsing, jittered `429`/`503` backoff, `>15s` / daily-quota fast exit, `FallbackChatModel`, `60s` per-turn deadline, and LLM payload compaction (`<=5` restaurants, `<=20` eligible menu dishes), eliminating all `503` failures and lifting task success to `76.0%` on a single Free-Tier `15 RPM` key.
+
+---
+
+## Known Limitations & Detailed Changelog
+
+- **External MCP Client Auto-Confirmation:** Within Genie Web Chat, `backend/app/agent/graph.py` enforces in code (`is_clear_order_confirmation` + adjacent-turn preview check) that `place_order` cannot run unless the preceding assistant turn showed a preview and the user replied with an unambiguous confirmation (`"yes"`, `"confirm"`, `"haan"`). When an **external** MCP host (e.g., Cursor, Claude Desktop, or an automated evaluator) calls `/mcp` directly, the MCP server enforces that `place_order` has a valid, unexpired, cart-version-matched, single-use `confirmation_id` from `preview_order` (and `high_value_confirmed=true` above Rs. 2,000), but cannot inspect the external host's user chat transcript to verify whether the external model asked the human before calling `place_order`.
+- **Detailed Engineering Progress Log:** See [docs/WORK_LOG_AND_CHANGELOG.md](docs/WORK_LOG_AND_CHANGELOG.md) and [docs/SYSTEM_PRINCIPLES_AND_CHECKLIST_AUDIT.md](docs/SYSTEM_PRINCIPLES_AND_CHECKLIST_AUDIT.md) for task-by-task implementation notes and remaining roadmap items.

@@ -1,5 +1,7 @@
 from collections.abc import AsyncGenerator
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+import uuid
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -18,14 +20,27 @@ class Base(DeclarativeBase):
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
+_STRIP_ASYNC_PG_PARAMS = {"pgbouncer", "connection_limit", "sslmode", "supa"}
 
 
 def normalize_db_url(url: str) -> str:
-    if url.startswith("postgres://"):
-        return "postgresql+asyncpg://" + url[len("postgres://") :]
-    if url.startswith("postgresql://") and "+asyncpg" not in url:
-        return "postgresql+asyncpg://" + url[len("postgresql://") :]
-    return url
+    cleaned = (url or "").strip().strip('"').strip("'")
+    if cleaned.startswith("postgres://"):
+        cleaned = "postgresql+asyncpg://" + cleaned[len("postgres://") :]
+    elif cleaned.startswith("postgresql://") and "+asyncpg" not in cleaned:
+        cleaned = "postgresql+asyncpg://" + cleaned[len("postgresql://") :]
+
+    if cleaned.startswith("postgresql+asyncpg://") and "?" in cleaned:
+        parts = urlsplit(cleaned)
+        kept = [
+            (k, v)
+            for k, v in parse_qsl(parts.query, keep_blank_values=True)
+            if k.lower() not in _STRIP_ASYNC_PG_PARAMS
+        ]
+        cleaned = urlunsplit(
+            (parts.scheme, parts.netloc, parts.path, urlencode(kept), parts.fragment)
+        )
+    return cleaned
 
 
 def build_engine(database_url: str) -> AsyncEngine:
@@ -39,7 +54,10 @@ def build_engine(database_url: str) -> AsyncEngine:
                 "max_overflow": 10,
                 "pool_pre_ping": True,
                 "pool_recycle": 300,
-                "connect_args": {"statement_cache_size": 0},
+                "connect_args": {
+                    "statement_cache_size": 0,
+                    "prepared_statement_name_func": lambda: f"__asyncpg_{uuid.uuid4().hex}__",
+                },
             }
         )
     elif url.startswith("sqlite+aiosqlite"):

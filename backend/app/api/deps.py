@@ -43,18 +43,35 @@ async def get_current_user(
     return user
 
 
-def enforce_eval_rate_limit(request: Request) -> None:
+def _client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff.strip():
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _enforce_rate_limit(request: Request, bucket: str, limit_per_minute: int) -> None:
     settings = get_settings()
     if not settings.enable_rate_limit:
         return
-    xff = request.headers.get("x-forwarded-for", "")
-    client_ip = (
-        xff.split(",")[0].strip()
-        if xff.strip()
-        else (request.client.host if request.client else "unknown")
-    )
-    if not rate_limiter.check(f"eval:{client_ip}", settings.eval_rate_limit_per_minute):
+    ip = _client_ip(request)
+    if not rate_limiter.check(f"{bucket}:{ip}", limit_per_minute):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Rate limit exceeded",
+            detail={
+                "code": "RATE_LIMITED",
+                "message": "Rate limit exceeded. Please try again shortly.",
+            },
         )
+
+
+def enforce_eval_rate_limit(request: Request) -> None:
+    _enforce_rate_limit(request, "eval", get_settings().eval_rate_limit_per_minute)
+
+
+def enforce_auth_rate_limit(request: Request) -> None:
+    _enforce_rate_limit(request, "auth", get_settings().auth_rate_limit_per_minute)
+
+
+def enforce_chat_rate_limit(request: Request) -> None:
+    _enforce_rate_limit(request, "chat", get_settings().chat_rate_limit_per_minute)

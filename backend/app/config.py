@@ -26,15 +26,20 @@ class Settings(BaseSettings):
     openrouter_model: str = "meta-llama/llama-3.3-70b-instruct"
     llm_base_url: str = ""
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gcp_project_id: str = ""
     gcp_location: str = "us-central1"
     google_application_credentials_json: str = ""
+    llm_fallback_provider: str = ""
+    llm_fallback_model: str = ""
+    chat_turn_timeout_seconds: float = 60.0
 
     # Runtime & guardrails
     cors_origins: str = "*"
     order_sim_step_seconds: int = 15
     eval_rate_limit_per_minute: int = 600
+    auth_rate_limit_per_minute: int = 120
+    chat_rate_limit_per_minute: int = 120
     enable_rate_limit: bool = True
     dataset_dir: str = str(PROJECT_ROOT / "dataset")
 

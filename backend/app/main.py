@@ -2,8 +2,9 @@ from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
 from backend.app.api.auth import router as auth_router
@@ -16,6 +17,7 @@ from backend.app.config import get_settings
 from backend.app.db import Base, get_engine, get_session_factory
 from backend.app.mcp_server.server import create_mcp_http_bundle
 from backend.app.models import Restaurant
+from backend.app.services.cart_service import CommerceError
 from backend.seed.seed_db import seed_database
 
 
@@ -61,7 +63,9 @@ def create_app() -> FastAPI:
     # BOTH /mcp and /api/* as the outermost ASGI middleware (required for Browser MCP Inspector).
     app.add_middleware(_MCPPathDispatchMiddleware, mcp_app=mcp_authed)
 
-    origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()] or ["*"]
+    origins = [
+        o.strip().rstrip("/") for o in settings.cors_origins.split(",") if o.strip()
+    ] or ["*"]
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
@@ -73,6 +77,16 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
         expose_headers=["Mcp-Session-Id"],
     )
+
+    @app.exception_handler(CommerceError)
+    async def handle_commerce_error(
+        _request: Request, exc: CommerceError
+    ) -> JSONResponse:
+        body = {"code": exc.code, "message": exc.message}
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={**body, "detail": body},
+        )
 
     @app.get("/health")
     async def health() -> dict[str, str]:

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.api.deps import get_current_user
+from backend.app.api.deps import enforce_auth_rate_limit, get_current_user
 from backend.app.db import get_db
 from backend.app.models import User
 from backend.app.schemas.auth import (
@@ -39,7 +39,12 @@ def _to_user_out(user: User) -> UserOut:
     )
 
 
-@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=AuthResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_auth_rate_limit)],
+)
 async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db)) -> AuthResponse:
     email_norm = payload.email.strip().lower()
     existing = await db.scalar(select(User).where(User.email == email_norm))
@@ -72,7 +77,11 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
     return AuthResponse(token=token, user=_to_user_out(user))
 
 
-@router.post("/login", response_model=AuthResponse)
+@router.post(
+    "/login",
+    response_model=AuthResponse,
+    dependencies=[Depends(enforce_auth_rate_limit)],
+)
 async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> AuthResponse:
     email_norm = payload.email.strip().lower()
     user = await db.scalar(select(User).where(User.email == email_norm))

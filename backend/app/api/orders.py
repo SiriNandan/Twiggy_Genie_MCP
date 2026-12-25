@@ -13,7 +13,6 @@ from backend.app.db import get_db, get_session_factory
 from backend.app.models import User
 from backend.app.schemas.order import PlaceOrderRequest
 from backend.app.services.auth_service import decode_access_token
-from backend.app.services.cart_service import CommerceError
 from backend.app.services.order_service import (
     cancel_order_service,
     list_orders_service,
@@ -30,13 +29,7 @@ async def preview_order(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    try:
-        return await preview_order_service(db, current_user)
-    except CommerceError as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={"code": exc.code, "message": exc.message},
-        ) from exc
+    return await preview_order_service(db, current_user)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -45,18 +38,12 @@ async def place_order(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    try:
-        return await place_order_service(
-            db,
-            current_user,
-            confirmation_id=payload.confirmation_id,
-            high_value_confirmed=payload.high_value_confirmed,
-        )
-    except CommerceError as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={"code": exc.code, "message": exc.message},
-        ) from exc
+    return await place_order_service(
+        db,
+        current_user,
+        confirmation_id=payload.confirmation_id,
+        high_value_confirmed=payload.high_value_confirmed,
+    )
 
 
 @router.get("")
@@ -73,13 +60,7 @@ async def get_order(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    try:
-        return await track_order_service(db, current_user, order_id)
-    except CommerceError as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={"code": exc.code, "message": exc.message},
-        ) from exc
+    return await track_order_service(db, current_user, order_id)
 
 
 @router.post("/{order_id}/cancel")
@@ -88,13 +69,7 @@ async def cancel_order(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    try:
-        return await cancel_order_service(db, current_user, order_id)
-    except CommerceError as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={"code": exc.code, "message": exc.message},
-        ) from exc
+    return await cancel_order_service(db, current_user, order_id)
 
 
 @router.get("/{order_id}/events")
@@ -122,14 +97,8 @@ async def stream_order_events(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found"
         )
 
-    # Initial check before starting stream
-    try:
-        initial = await track_order_service(db, user, order_id)
-    except CommerceError as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={"code": exc.code, "message": exc.message},
-        ) from exc
+    # Initial check before starting stream (handled by central CommerceError handler if invalid)
+    initial = await track_order_service(db, user, order_id)
 
     poll_interval = max(2, min(5, get_settings().order_sim_step_seconds // 3))
 

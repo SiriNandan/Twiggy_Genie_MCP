@@ -60,6 +60,10 @@ DISH_NAME_ALLERGEN_PATTERNS: dict[str, re.Pattern[str]] = {
         re.IGNORECASE,
     ),
     "egg": re.compile(r"\b(egg|eggs|omelette|anda|bhurji)\b", re.IGNORECASE),
+    "gluten": re.compile(
+        r"\b(gluten|wheat|maida|naan|roti|paratha|kulcha|bread|pasta)\b",
+        re.IGNORECASE,
+    ),
     "soy": re.compile(r"\b(soy|soya|tofu|edamame)\b", re.IGNORECASE),
 }
 

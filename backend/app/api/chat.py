@@ -1,5 +1,6 @@
 from collections.abc import AsyncGenerator
 import json
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -7,17 +8,27 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
-from backend.app.agent.graph import run_agent_turn_stream
-from backend.app.api.deps import extract_bearer_token, get_current_user
+from backend.app.agent.graph import AgentTurnError, run_agent_turn_stream
+from backend.app.agent.llm import scrub_provider_detail
+from backend.app.api.deps import (
+    enforce_chat_rate_limit,
+    extract_bearer_token,
+    get_current_user,
+)
 from backend.app.db import get_db, get_session_factory
 from backend.app.models import ChatMessage, ChatSession, User
 from backend.app.schemas.chat import ChatRequest, ChatResponse
 from backend.app.services.order_service import ensure_utc
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 
-@router.post("", response_model=ChatResponse)
+@router.post(
+    "",
+    response_model=ChatResponse,
+    dependencies=[Depends(enforce_chat_rate_limit)],
+)
 async def chat_sync(
     payload: ChatRequest,
     request: Request,
@@ -27,24 +38,55 @@ async def chat_sync(
 ) -> ChatResponse:
     llm_override = getattr(request.app.state, "llm_override", None)
     done_data: dict[str, Any] | None = None
-    async for ev in run_agent_turn_stream(
-        asgi_app=request.app,
-        db=db,
-        user=current_user,
-        bearer_token=token,
-        message=payload.message,
-        session_id=payload.session_id,
-        llm_override=llm_override,
-    ):
-        if ev["event"] == "done":
-            done_data = ev["data"]
+    try:
+        async for ev in run_agent_turn_stream(
+            asgi_app=request.app,
+            db=db,
+            user=current_user,
+            bearer_token=token,
+            message=payload.message,
+            session_id=payload.session_id,
+            llm_override=llm_override,
+        ):
+            if ev["event"] == "done":
+                done_data = ev["data"]
+    except AgentTurnError as exc:
+        logger.warning(
+            "Chat turn error for user %s (%s): %s",
+            current_user.id,
+            exc.code,
+            exc.detail,
+        )
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+    except Exception as exc:
+        logger.error(
+            "Unhandled chat error for user %s: %s",
+            current_user.id,
+            scrub_provider_detail(str(exc)),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "AGENT_UNAVAILABLE",
+                "message": "Genie hit a temporary snag—please try again in a moment.",
+            },
+        ) from exc
 
     if done_data is None:
-        raise HTTPException(status_code=500, detail="Agent failed to complete turn")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail={"code": "AGENT_INCOMPLETE", "message": "Agent failed to complete turn."},
+        )
     return ChatResponse(**done_data)
 
 
-@router.post("/stream")
+@router.post(
+    "/stream",
+    dependencies=[Depends(enforce_chat_rate_limit)],
+)
 async def chat_stream(
     payload: ChatRequest,
     request: Request,
@@ -58,7 +100,10 @@ async def chat_stream(
         async with get_session_factory()() as s:
             u = await s.get(User, user_id)
             if u is None:
-                yield {"event": "error", "data": json.dumps({"message": "User not found"})}
+                yield {
+                    "event": "error",
+                    "data": json.dumps({"code": "UNAUTHORIZED", "message": "User not found."}),
+                }
                 return
             try:
                 async for ev in run_agent_turn_stream(
@@ -71,8 +116,32 @@ async def chat_stream(
                     llm_override=llm_override,
                 ):
                     yield {"event": ev["event"], "data": json.dumps(ev["data"])}
+            except AgentTurnError as exc:
+                logger.warning(
+                    "Chat stream error for user %s (%s): %s",
+                    user_id,
+                    exc.code,
+                    exc.detail,
+                )
+                yield {
+                    "event": "error",
+                    "data": json.dumps({"code": exc.code, "message": exc.message}),
+                }
             except Exception as exc:
-                yield {"event": "error", "data": json.dumps({"message": str(exc)})}
+                logger.error(
+                    "Unhandled chat stream error for user %s: %s",
+                    user_id,
+                    scrub_provider_detail(str(exc)),
+                )
+                yield {
+                    "event": "error",
+                    "data": json.dumps(
+                        {
+                            "code": "AGENT_UNAVAILABLE",
+                            "message": "Genie hit a temporary snag—please try again in a moment.",
+                        }
+                    ),
+                }
 
     return EventSourceResponse(_gen())
 

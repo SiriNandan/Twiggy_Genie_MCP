@@ -1,6 +1,6 @@
 from collections.abc import AsyncGenerator
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 import uuid
 
 from sqlalchemy.ext.asyncio import (
@@ -30,15 +30,23 @@ def normalize_db_url(url: str) -> str:
     elif cleaned.startswith("postgresql://") and "+asyncpg" not in cleaned:
         cleaned = "postgresql+asyncpg://" + cleaned[len("postgresql://") :]
 
-    if cleaned.startswith("postgresql+asyncpg://") and "?" in cleaned:
+    if cleaned.startswith("postgresql+asyncpg://"):
         parts = urlsplit(cleaned)
+        netloc = parts.netloc
+        # Safely encode raw '@' or special chars inside password by splitting on the LAST '@'
+        if netloc.count("@") >= 1:
+            userinfo, hostinfo = netloc.rsplit("@", 1)
+            if ":" in userinfo:
+                user, raw_pwd = userinfo.split(":", 1)
+                safe_pwd = quote(unquote(raw_pwd), safe="")
+                netloc = f"{user}:{safe_pwd}@{hostinfo}"
         kept = [
             (k, v)
             for k, v in parse_qsl(parts.query, keep_blank_values=True)
             if k.lower() not in _STRIP_ASYNC_PG_PARAMS
         ]
         cleaned = urlunsplit(
-            (parts.scheme, parts.netloc, parts.path, urlencode(kept), parts.fragment)
+            (parts.scheme, netloc, parts.path, urlencode(kept), parts.fragment)
         )
     return cleaned
 

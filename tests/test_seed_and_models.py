@@ -30,4 +30,10 @@ def test_normalize_db_url_strips_supabase_pgbouncer_query_params():
     norm = normalize_db_url(raw)
     assert norm == "postgresql+asyncpg://postgres.abc:secret@aws-0-ap-south-1.pooler.supabase.com:6543/postgres"
     assert normalize_db_url("postgres://u:p@host:5432/db") == "postgresql+asyncpg://u:p@host:5432/db"
+    # Raw '@' inside password must be percent-encoded automatically via rsplit('@', 1)
+    assert (
+        normalize_db_url("postgresql://postgres.ref:Pass@12345@aws-0-eu-west-1.pooler.supabase.com:6543/postgres")
+        == "postgresql+asyncpg://postgres.ref:Pass%4012345@aws-0-eu-west-1.pooler.supabase.com:6543/postgres"
+    )
+
 

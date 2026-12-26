@@ -8,12 +8,14 @@ import React, {
   useState,
 } from "react";
 import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
   Code2,
-  History,
+  Edit3,
   MessageSquarePlus,
-  Receipt,
+  RotateCcw,
   Send,
-  Sparkles,
 } from "lucide-react";
 import {
   CartState,
@@ -38,10 +40,11 @@ interface ChatMsg {
   content: string;
   traces: ToolCallTrace[];
   previewPayload?: OrderPreview;
+  failedPrompt?: string;
 }
 
 const STARTER_PROMPTS = [
-  "Order something spicy under Rs. 300 that arrives in 30 minutes",
+  "Order something spicy under ₹300 that arrives in 30 minutes",
   "Get me a comforting light Jain lunch",
   "Find top-rated South Indian tiffin near me",
   "Order 8 paneer biryanis for the office",
@@ -70,6 +73,7 @@ export default function ChatPanel({
   busyDishId,
   sessionId,
   onSessionId,
+  onSessionsChanged,
   onCartUpdate,
   onOrderUpdate,
   onOpenRestaurant,
@@ -85,6 +89,7 @@ export default function ChatPanel({
   busyDishId: string | null;
   sessionId: string | null;
   onSessionId: (sid: string | null) => void;
+  onSessionsChanged?: (sessions: ChatSessionSummary[]) => void;
   onCartUpdate: (c: CartState) => void;
   onOrderUpdate: (o: OrderState) => void;
   onOpenRestaurant: (restaurantId: string) => void;
@@ -103,31 +108,32 @@ export default function ChatPanel({
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
+  const [slowTurnNotice, setSlowTurnNotice] = useState(false);
   const [showDeveloperJson, setShowDeveloperJson] = useState(false);
-
-  // Chat sessions history
-  const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
-  const hydratedInitialRef = useRef(false);
 
+  const hydratedInitialRef = useRef(false);
+  const loadedSessionRef = useRef<string | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const refreshSessions = useCallback(async () => {
     try {
       const res = await fetchChatSessions(token);
-      setSessions(res.sessions || []);
-      return res.sessions || [];
+      const list = res.sessions || [];
+      onSessionsChanged?.(list);
+      return list;
     } catch {
       return [];
     }
-  }, [token]);
+  }, [token, onSessionsChanged]);
 
   const loadSessionMessages = useCallback(
     async (targetSessionId: string) => {
       setLoadingHistory(true);
       try {
         const res = await fetchChatSessionMessages(token, targetSessionId);
+        loadedSessionRef.current = res.session_id;
         onSessionId(res.session_id);
         setMessages(
           (res.messages || []).map((m) => {
@@ -153,9 +159,9 @@ export default function ChatPanel({
     [token, onSessionId]
   );
 
-  // Restore most recent session on mount for returning users
   useEffect(() => {
     hydratedInitialRef.current = false;
+    loadedSessionRef.current = null;
     setMessages([]);
   }, [token]);
 
@@ -168,6 +174,29 @@ export default function ChatPanel({
       }
     });
   }, [refreshSessions, loadSessionMessages, sessionId, externalPrompt]);
+
+  // Sync when user selects a conversation or "New chat" from HistorySidebar
+  useEffect(() => {
+    if (streaming) return;
+    if (sessionId === null && loadedSessionRef.current !== null) {
+      loadedSessionRef.current = null;
+      setMessages([]);
+      return;
+    }
+    if (sessionId && sessionId !== loadedSessionRef.current) {
+      loadSessionMessages(sessionId);
+    }
+  }, [sessionId, streaming, loadSessionMessages]);
+
+  // Show calm "Genie is busy, retrying…" indicator if a turn takes >6.5s (e.g. backoff)
+  useEffect(() => {
+    if (!streaming) {
+      setSlowTurnNotice(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowTurnNotice(true), 6500);
+    return () => clearTimeout(timer);
+  }, [streaming]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -188,9 +217,8 @@ export default function ChatPanel({
     const userMsgId = `u-${Date.now()}`;
     const assistantId = `a-${Date.now() + 1}`;
     setInput("");
-    setHistoryOpen(false);
     setStreaming(true);
-    onGenieActivityChange?.("searching", "Listening to your craving…");
+    onGenieActivityChange?.("searching", "Checking safe kitchens…");
 
     setMessages((prev) => [
       ...prev,
@@ -203,7 +231,10 @@ export default function ChatPanel({
         token,
         message: trimmed,
         sessionId,
-        onSession: (sid) => onSessionId(sid),
+        onSession: (sid) => {
+          loadedSessionRef.current = sid;
+          onSessionId(sid);
+        },
         onToolStart: (t) => {
           const traceObj: ToolCallTrace = {
             name: t.name,
@@ -228,10 +259,7 @@ export default function ChatPanel({
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantId
-                ? {
-                    ...m,
-                    traces: [...m.traces, traceObj],
-                  }
+                ? { ...m, traces: [...m.traces, traceObj] }
                 : m
             )
           );
@@ -286,9 +314,8 @@ export default function ChatPanel({
               m.id === assistantId
                 ? {
                     ...m,
-                    content:
-                      m.content ||
-                      err,
+                    content: m.content || err,
+                    failedPrompt: trimmed,
                   }
                 : m
             )
@@ -299,7 +326,9 @@ export default function ChatPanel({
       const friendly = formatFriendlyError(err);
       setMessages((prev) =>
         prev.map((m) =>
-          m.id === assistantId ? { ...m, content: friendly } : m
+          m.id === assistantId
+            ? { ...m, content: friendly, failedPrompt: trimmed }
+            : m
         )
       );
     } finally {
@@ -314,118 +343,66 @@ export default function ChatPanel({
   }
 
   function handleStartNewChat() {
+    loadedSessionRef.current = null;
     onSessionId(null);
     setMessages([]);
-    setHistoryOpen(false);
   }
 
   return (
-    <div className="flex h-[calc(100vh-190px)] min-h-[540px] flex-col rounded-3xl border-2 border-ink/10 bg-semolina/55 shadow-sm">
-      {/* Chat Header: Session History + Developer Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/10 bg-cream/85 px-4 py-2.5 rounded-t-3xl">
+    <div className="flex h-[calc(100vh-190px)] min-h-[540px] flex-col overflow-hidden rounded-2xl border border-ink/12 bg-surface shadow-sm">
+      {/* Compact Chat Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/10 bg-steel/45 px-4 py-2.5">
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              if (!historyOpen) refreshSessions();
-              setHistoryOpen((v) => !v);
-            }}
-            aria-expanded={historyOpen}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-ink/15 bg-semolina px-3 py-1.5 text-xs font-bold text-ink transition hover:border-chilli"
-          >
-            <History className="h-3.5 w-3.5 text-chilli" />
-            <span>Past Chats</span>
-            {sessions.length > 0 && (
-              <span className="rounded-full bg-cream px-1.5 py-0.2 text-[10px] tabular-nums text-ink/70">
-                {sessions.length}
-              </span>
-            )}
-          </button>
+          <TiffinGenie
+            mood={streaming ? "searching" : "idle"}
+            size="sm"
+          />
+          <div>
+            <div className="font-display text-sm font-bold text-ink">
+              Ask Genie
+            </div>
+            <div className="text-[11px] text-ink/60">
+              Same `/mcp` tools &amp; safety filters as external MCP clients
+            </div>
+          </div>
+        </div>
 
+        <div className="flex items-center gap-1.5">
           {messages.length > 0 && (
             <button
               type="button"
               onClick={handleStartNewChat}
               disabled={streaming}
-              className="inline-flex items-center gap-1 rounded-xl border border-ink/15 bg-cream px-3 py-1.5 text-xs font-bold text-ink/80 transition hover:border-chilli hover:text-chilli disabled:opacity-45"
+              className="inline-flex items-center gap-1 rounded-lg border border-ink/15 bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink transition hover:bg-steel disabled:opacity-45"
             >
-              <MessageSquarePlus className="h-3.5 w-3.5" />
-              New Chat
+              <MessageSquarePlus className="h-3.5 w-3.5 text-leaf" />
+              <span>New chat</span>
             </button>
           )}
-        </div>
 
-        <button
-          type="button"
-          aria-pressed={showDeveloperJson}
-          onClick={() => setShowDeveloperJson((v) => !v)}
-          title="Toggle raw MCP tool arguments and JSON output"
-          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-            showDeveloperJson
-              ? "border-ink bg-ink text-cream"
-              : "border-ink/15 bg-cream text-ink/65 hover:text-ink"
-          }`}
-        >
-          <Code2 className="h-3.5 w-3.5" />
-          <span>Dev JSON</span>
-        </button>
+          <button
+            type="button"
+            aria-pressed={showDeveloperJson}
+            onClick={() => setShowDeveloperJson((v) => !v)}
+            title="Toggle raw MCP tool arguments and JSON output"
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+              showDeveloperJson
+                ? "border-leaf bg-leaf text-on-leaf"
+                : "border-ink/15 bg-surface text-ink/70 hover:text-ink"
+            }`}
+          >
+            <Code2 className="h-3.5 w-3.5" />
+            <span>Dev JSON</span>
+          </button>
+        </div>
       </div>
-
-      {/* Collapsible Past Sessions Drawer */}
-      {historyOpen && (
-        <div className="max-h-52 overflow-y-auto border-b border-ink/10 bg-cream px-4 py-3">
-          <div className="mb-2 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-ink/55">
-            <span>Saved Conversations</span>
-            <button
-              type="button"
-              onClick={handleStartNewChat}
-              className="text-chilli hover:underline"
-            >
-              + Start Fresh
-            </button>
-          </div>
-          {sessions.length === 0 ? (
-            <p className="py-2 text-xs text-ink/60">
-              No past conversations yet—tell the Genie what you&apos;re craving!
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {sessions.map((s) => {
-                const isCurrent = s.id === sessionId;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      setHistoryOpen(false);
-                      loadSessionMessages(s.id);
-                    }}
-                    className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left text-xs transition ${
-                      isCurrent
-                        ? "border-chilli bg-chilli/10 font-bold text-ink"
-                        : "border-ink/10 bg-semolina/45 text-ink/80 hover:border-ink/30"
-                    }`}
-                  >
-                    <span className="truncate">{s.title}</span>
-                    <span className="shrink-0 text-[10px] tabular-nums text-ink/55">
-                      {new Date(s.updated_at).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Messages Stream */}
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
         {loadingHistory ? (
-          <div className="flex h-full items-center justify-center text-xs font-bold text-ink/60">
-            Restoring your conversation…
+          <div className="space-y-3 py-6">
+            <div className="ml-auto h-10 w-56 rounded-2xl bg-steel motion-safe:animate-pulse" />
+            <div className="h-24 w-72 rounded-2xl bg-steel/75 motion-safe:animate-pulse" />
           </div>
         ) : messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-4 text-center">
@@ -433,13 +410,12 @@ export default function ChatPanel({
               mood={user.allergens.length > 0 ? "guardrail" : "idle"}
               size="lg"
             />
-            <h2 className="mt-4 font-display text-2xl font-extrabold text-ink">
-              Tell the genie what you&apos;re craving
+            <h2 className="mt-3 font-display text-xl font-bold text-ink sm:text-2xl">
+              What should we pack in your tiffin?
             </h2>
-            <p className="mt-1.5 max-w-md text-xs leading-relaxed text-ink/70 sm:text-sm">
-              Ask in plain words—like <em>“something crispy with chai”</em> or{" "}
-              <em>“a quick Jain dinner under Rs. 350”</em>—and every suggestion
-              will respect your Safety Shield.
+            <p className="mt-1 max-w-md text-xs leading-relaxed text-ink/65 sm:text-sm">
+              State your budget, spice level, or delivery window. Nothing is
+              ordered until you review the itemized bill and confirm.
             </p>
             <div className="mt-5 grid w-full max-w-xl gap-2 sm:grid-cols-2">
               {STARTER_PROMPTS.map((p) => (
@@ -447,9 +423,9 @@ export default function ChatPanel({
                   key={p}
                   type="button"
                   onClick={() => sendMessage(p)}
-                  className="rounded-2xl border border-ink/15 bg-cream p-3.5 text-left text-xs font-semibold text-ink/85 shadow-sm transition hover:border-chilli hover:text-chilli"
+                  className="rounded-xl border border-ink/12 bg-steel/45 p-3 text-left text-xs font-semibold text-ink transition hover:border-leaf hover:bg-leaf/10"
                 >
-                  “{p}”
+                  {p}
                 </button>
               ))}
             </div>
@@ -458,30 +434,15 @@ export default function ChatPanel({
           messages.map((m) => (
             <div
               key={m.id}
-              className={`flex gap-3 ${
+              className={`flex gap-2.5 ${
                 m.role === "user" ? "justify-end" : "justify-start"
               }`}
             >
-              {m.role === "assistant" && (
-                <div className="mt-1 hidden shrink-0 sm:block">
-                  <TiffinGenie
-                    size="sm"
-                    mood={
-                      m.traces.some((t) => t.running)
-                        ? "searching"
-                        : m.previewPayload
-                        ? "preview"
-                        : "idle"
-                    }
-                  />
-                </div>
-              )}
-
               <div
-                className={`max-w-[92%] rounded-3xl px-4 py-3.5 text-sm shadow-sm sm:max-w-[84%] ${
+                className={`max-w-[94%] rounded-2xl px-4 py-3 text-sm sm:max-w-[86%] ${
                   m.role === "user"
-                    ? "bg-chilli font-semibold text-cream"
-                    : "border border-ink/12 bg-cream text-ink"
+                    ? "bg-leaf font-medium text-on-leaf"
+                    : "border border-ink/12 bg-steel/30 text-ink"
                 }`}
               >
                 {m.role === "assistant" && (
@@ -498,13 +459,35 @@ export default function ChatPanel({
                 ) : m.content ? (
                   <MarkdownText content={m.content} />
                 ) : streaming ? (
-                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink/60">
-                    <Sparkles className="h-3.5 w-3.5 text-turmeric" />
-                    Genie is tasting options for you…
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink/70">
+                    <Clock className="h-3.5 w-3.5 text-marigold" />
+                    <span>
+                      {slowTurnNotice
+                        ? "Genie is busy, retrying…"
+                        : "Checking kitchens & safety filters…"}
+                    </span>
                   </div>
                 ) : null}
 
-                {/* Rich Restaurant & Dish Cards from tool results */}
+                {/* Retry Action on Failed Assistant Turn */}
+                {m.role === "assistant" && m.failedPrompt && !streaming && (
+                  <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-chilli/35 bg-chilli/10 px-3 py-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0 text-chilli" />
+                      Turn interrupted
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => sendMessage(m.failedPrompt!)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-leaf px-2.5 py-1 text-xs font-semibold text-on-leaf"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {/* Horizontal Restaurant & Dish Cards */}
                 {m.role === "assistant" && (
                   <ChatResultCards
                     traces={m.traces}
@@ -515,52 +498,69 @@ export default function ChatPanel({
                   />
                 )}
 
-                {/* Preview Action Bar */}
+                {/* Inline Bill Card with Confirm & Edit */}
                 {m.role === "assistant" && m.previewPayload && !streaming && (
-                  <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-turmeric/50 bg-turmeric/15 p-3">
-                    <div className="text-xs">
-                      <div className="font-bold text-ink">
-                        Bill Preview Ready · Rs. {m.previewPayload.total_amount}
+                  <div className="mt-3 rounded-2xl border border-ink/15 bg-surface p-3.5 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/10 pb-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-display text-sm font-bold text-ink">
+                            {m.previewPayload.restaurant?.name || "Bill preview"}
+                          </span>
+                          <span className="rounded-md bg-marigold/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-ink">
+                            Not ordered yet
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] tabular-nums text-ink/65">
+                          Subtotal ₹{m.previewPayload.subtotal} · Delivery{" "}
+                          {m.previewPayload.delivery_fee === 0
+                            ? "FREE"
+                            : `₹${m.previewPayload.delivery_fee}`}{" "}
+                          · GST ₹{m.previewPayload.taxes}
+                          {m.previewPayload.eta_minutes != null
+                            ? ` · ~${m.previewPayload.eta_minutes}m`
+                            : ""}
+                        </div>
                       </div>
-                      <div className="text-[11px] text-ink/70">
-                        {m.previewPayload.requires_high_value_confirm
-                          ? "Large order (> Rs. 2,000) — extra confirmation required"
-                          : "Nothing is charged until you explicitly confirm"}
+                      <div className="font-display text-base font-bold tabular-nums text-ink">
+                        ₹{m.previewPayload.total_amount}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
-                      {onOpenOrderPreview ? (
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-ink/65">
+                        {m.previewPayload.requires_high_value_confirm
+                          ? "Above ₹2,000 — requires extra confirmation tick"
+                          : "Confirm to send this tiffin to the kitchen"}
+                      </span>
+
+                      <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={() => onOpenOrderPreview(m.previewPayload!)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-curry px-3.5 py-2 text-xs font-bold text-cream shadow-sm transition hover:opacity-95"
+                          onClick={() => {
+                            setInput("Update my tiffin: ");
+                            inputRef.current?.focus();
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-ink/15 bg-steel/60 px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-steel"
                         >
-                          <Receipt className="h-3.5 w-3.5" />
-                          Review &amp; Confirm Order
+                          <Edit3 className="h-3.5 w-3.5" />
+                          Edit
                         </button>
-                      ) : (
                         <button
                           type="button"
-                          onClick={() =>
-                            sendMessage(
-                              m.previewPayload!.requires_high_value_confirm
-                                ? `Yes, I explicitly confirm this high-value order of Rs. ${m.previewPayload!.total_amount}. Please place the order.`
-                                : "Yes, confirm and place the order."
-                            )
-                          }
-                          className="rounded-xl bg-curry px-3.5 py-2 text-xs font-bold text-cream hover:opacity-95"
+                          onClick={() => {
+                            if (onOpenOrderPreview) {
+                              onOpenOrderPreview(m.previewPayload!);
+                            } else {
+                              sendMessage("yes");
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-leaf px-3.5 py-1.5 text-xs font-bold text-on-leaf transition hover:opacity-95"
                         >
-                          Yes, Place Order
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Confirm · ₹{m.previewPayload.total_amount}
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => sendMessage("Show me cheaper options.")}
-                        className="rounded-xl border border-ink/20 bg-cream px-3 py-2 text-xs font-bold text-ink hover:border-chilli"
-                      >
-                        Cheaper Options
-                      </button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -571,22 +571,33 @@ export default function ChatPanel({
         <div ref={bottomRef} />
       </div>
 
+      {/* Rate-Limited / Slow Retry Banner */}
+      {streaming && slowTurnNotice && (
+        <div
+          role="status"
+          className="border-t border-marigold/40 bg-marigold/15 px-4 py-1.5 text-xs font-semibold text-ink"
+        >
+          Genie is busy, retrying…
+        </div>
+      )}
+
       {/* Composer */}
       <form
         onSubmit={handleSubmit}
-        className="flex items-center gap-2 border-t border-ink/10 bg-cream p-3 rounded-b-3xl"
+        className="flex items-center gap-2 border-t border-ink/10 bg-surface p-3"
       >
         <input
+          ref={inputRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={streaming}
-          placeholder="Tell Genie what you're craving, tweak your tiffin ('make it 2'), or ask about spice…"
-          className="flex-1 rounded-2xl border-2 border-ink/15 bg-semolina/45 px-4 py-2.5 text-sm text-ink placeholder:text-ink/45 focus:border-chilli focus:bg-cream focus:outline-none"
+          placeholder="Ask for a dish, tweak quantity ('make it 2'), or reply 'yes' to confirm…"
+          className="flex-1 rounded-lg border border-ink/20 bg-steel/40 px-3.5 py-2.5 text-sm text-ink placeholder:text-ink/45 focus:border-leaf focus:bg-surface focus:outline-none"
         />
         <button
           type="submit"
           disabled={streaming || !input.trim()}
-          className="inline-flex items-center gap-1.5 rounded-2xl bg-chilli px-4 py-2.5 text-sm font-bold text-cream shadow-sm transition hover:opacity-95 disabled:opacity-40"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-leaf px-4 py-2.5 text-sm font-semibold text-on-leaf transition hover:opacity-95 disabled:opacity-40"
         >
           <Send className="h-4 w-4" />
           <span className="hidden sm:inline">Send</span>

@@ -32,25 +32,25 @@ const STAGE_META: {
 }[] = [
   {
     key: "PLACED",
-    label: "Order Placed",
+    label: "Placed",
     subtitle: "Sent to kitchen",
     Icon: Receipt,
   },
   {
     key: "ACCEPTED",
-    label: "Kitchen Accepted",
+    label: "Accepted",
     subtitle: "Chef confirmed",
     Icon: UtensilsCrossed,
   },
   {
     key: "PREPARING",
-    label: "Cooking Fresh",
+    label: "Preparing",
     subtitle: "Spicing & packing",
     Icon: ChefHat,
   },
   {
     key: "OUT_FOR_DELIVERY",
-    label: "Out for Delivery",
+    label: "Out for delivery",
     subtitle: "Tiffin on the move",
     Icon: Bike,
   },
@@ -159,7 +159,7 @@ export default function OrderTracker({
   return (
     <section
       aria-label="Live Order Tracker"
-      className="rounded-3xl border-2 border-ink/12 bg-semolina/75 p-4 shadow-sm sm:p-5"
+      className="rounded-2xl border border-ink/12 bg-surface p-4 shadow-sm"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
@@ -170,25 +170,25 @@ export default function OrderTracker({
                 order.status === "CANCELLED"
                   ? "bg-chilli"
                   : order.status === "DELIVERED"
-                  ? "bg-curry"
-                  : "bg-curry motion-safe:animate-ping"
+                  ? "bg-leaf"
+                  : "bg-marigold"
               }`}
             />
-            <h3 className="font-display text-base font-extrabold text-ink">
+            <h3 className="font-display text-sm font-bold text-ink sm:text-base">
               Order {order.id}
             </h3>
           </div>
-          <p className="mt-0.5 text-xs font-semibold text-ink/70">
+          <p className="mt-0.5 text-xs font-medium text-ink/70">
             {order.restaurant.name || order.restaurant.id} ·{" "}
-            <span className="tabular-nums text-ink">
-              Rs. {order.total_amount}
+            <span className="font-bold tabular-nums text-ink">
+              ₹{order.total_amount}
             </span>
           </p>
         </div>
 
         <div className="flex items-center gap-1.5">
           {!isTerminal && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-curry/15 px-2.5 py-1 text-[11px] font-extrabold tabular-nums text-curry">
+            <span className="inline-flex items-center gap-1 rounded-md bg-leaf/10 px-2 py-0.5 text-[11px] font-bold tabular-nums text-leaf">
               <Clock className="h-3 w-3" />
               ~{order.remaining_eta_minutes}m
             </span>
@@ -199,7 +199,7 @@ export default function OrderTracker({
             onClick={handleManualRefresh}
             aria-label="Refresh order status"
             title="Refresh order status"
-            className="rounded-xl border border-ink/15 bg-cream p-1.5 text-ink/70 transition hover:text-ink"
+            className="rounded-lg border border-ink/15 bg-steel/60 p-1.5 text-ink/70 transition hover:text-ink"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -208,24 +208,25 @@ export default function OrderTracker({
         </div>
       </div>
 
-      {/* Past Orders Switcher if multiple orders exist */}
+      {/* Order Switcher */}
       {recentOrders.length > 1 && onSelectOrder && (
         <div className="mt-2.5">
-          <label htmlFor="order-switcher" className="sr-only">
+          <label htmlFor={`order-switcher-${order.id}`} className="sr-only">
             Switch tracked order
           </label>
           <select
-            id="order-switcher"
+            id={`order-switcher-${order.id}`}
             value={order.id}
             onChange={(e) => {
               const found = recentOrders.find((o) => o.id === e.target.value);
               if (found) onSelectOrder(found);
             }}
-            className="w-full rounded-xl border border-ink/15 bg-cream px-2.5 py-1.5 text-xs font-bold text-ink focus:border-chilli focus:outline-none"
+            className="w-full rounded-lg border border-ink/15 bg-steel/45 px-2.5 py-1.5 text-xs font-semibold text-ink focus:border-leaf focus:outline-none"
           >
             {recentOrders.map((o) => (
               <option key={o.id} value={o.id}>
-                {o.id} · {o.restaurant.name || o.restaurant.id} ({o.status.replaceAll("_", " ")})
+                {o.id} · {o.restaurant.name || o.restaurant.id} (
+                {o.status.replaceAll("_", " ")})
               </option>
             ))}
           </select>
@@ -235,42 +236,40 @@ export default function OrderTracker({
       {error && (
         <div
           role="alert"
-          className="mt-3 flex items-start gap-2 rounded-xl border border-chilli/40 bg-chilli/10 p-2.5 text-xs font-semibold text-ink"
+          className="mt-3 flex items-start gap-2 rounded-lg border border-chilli/35 bg-chilli/10 p-2.5 text-xs font-semibold text-ink"
         >
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-chilli" />
           <span>{error}</span>
         </div>
       )}
 
-      {/* Cancelled Banner vs Animated 5-Stage Tracker */}
+      {/* Cancelled Banner vs Clean 5-Step Timeline */}
       {order.status === "CANCELLED" ? (
-        <div className="mt-3.5 rounded-2xl border border-chilli/35 bg-chilli/10 p-3.5 text-xs">
-          <div className="font-display text-sm font-bold text-chilli">
-            Order Cancelled
+        <div className="mt-3 rounded-xl border border-ink/12 bg-steel/55 p-3 text-xs">
+          <div className="font-display text-sm font-bold text-ink">
+            Order cancelled
           </div>
-          <p className="mt-0.5 text-ink/75">
-            This order was cancelled before cooking began. No charges apply.
+          <p className="mt-0.5 text-ink/70">
+            Cancelled before kitchen preparation started. No charges apply.
           </p>
         </div>
       ) : (
-        <div className="mt-4 rounded-2xl border border-ink/10 bg-cream p-3.5">
-          {/* Smooth Animated Progress Bar */}
+        <div className="mt-3.5 rounded-xl border border-ink/10 bg-steel/35 p-3">
           <div
             role="progressbar"
             aria-label="Order delivery stage progress"
             aria-valuenow={activeIdx + 1}
             aria-valuemin={1}
             aria-valuemax={5}
-            className="mb-3.5 h-2 w-full overflow-hidden rounded-full bg-semolina"
+            className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-surface"
           >
             <div
-              style={{ width: `${Math.max(10, progressPct)}%` }}
-              className="h-full rounded-full bg-curry transition-all duration-500"
+              style={{ width: `${Math.max(12, progressPct)}%` }}
+              className="h-full rounded-full bg-leaf transition-all duration-300"
             />
           </div>
 
-          {/* 5 Stages */}
-          <ol className="space-y-2.5">
+          <ol className="space-y-2">
             {STAGE_META.map((stage, idx) => {
               const isCompleted = idx < activeIdx || order.status === "DELIVERED";
               const isCurrent =
@@ -281,15 +280,15 @@ export default function OrderTracker({
                 <li
                   key={stage.key}
                   aria-current={isCurrent ? "step" : undefined}
-                  className="flex items-center gap-3 text-xs"
+                  className="flex items-center gap-2.5 text-xs"
                 >
                   <div
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition-colors ${
                       isCompleted
-                        ? "border-curry bg-curry text-cream"
+                        ? "border-leaf bg-leaf text-on-leaf"
                         : isCurrent
-                        ? "border-turmeric bg-turmeric/25 text-ink motion-safe:animate-pulse"
-                        : "border-ink/10 bg-semolina/60 text-ink/35"
+                        ? "border-marigold bg-marigold/25 text-ink"
+                        : "border-ink/10 bg-surface text-ink/35"
                     }`}
                   >
                     {isCompleted ? (
@@ -301,7 +300,7 @@ export default function OrderTracker({
 
                   <div className="min-w-0 flex-1">
                     <div
-                      className={`font-bold ${
+                      className={`font-semibold ${
                         isCompleted || isCurrent ? "text-ink" : "text-ink/45"
                       }`}
                     >
@@ -313,7 +312,7 @@ export default function OrderTracker({
                   </div>
 
                   {isCurrent && (
-                    <span className="rounded-full bg-turmeric/25 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-ink">
+                    <span className="rounded bg-marigold/25 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-ink">
                       Now
                     </span>
                   )}
@@ -324,10 +323,10 @@ export default function OrderTracker({
         </div>
       )}
 
-      {/* Delivery Address & Itemized Receipt Toggle */}
+      {/* Delivery Address & Itemized Receipt */}
       <div className="mt-3 space-y-2 text-xs">
         <div className="flex items-start gap-1.5 text-ink/70">
-          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-chilli" />
+          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-leaf" />
           <span className="truncate">{order.delivery_address}</span>
         </div>
 
@@ -335,11 +334,10 @@ export default function OrderTracker({
           type="button"
           onClick={() => setReceiptOpen((v) => !v)}
           aria-expanded={receiptOpen}
-          className="flex w-full items-center justify-between rounded-xl border border-ink/10 bg-cream px-3 py-2 text-xs font-bold text-ink/80 hover:text-ink"
+          className="flex w-full items-center justify-between rounded-lg border border-ink/10 bg-steel/45 px-3 py-2 text-xs font-semibold text-ink/85 hover:bg-steel"
         >
           <span>
-            Order Receipt ({order.items.reduce((a, i) => a + i.quantity, 0)}{" "}
-            items)
+            Receipt ({order.items.reduce((a, i) => a + i.quantity, 0)} items)
           </span>
           {receiptOpen ? (
             <ChevronUp className="h-3.5 w-3.5" />
@@ -349,33 +347,33 @@ export default function OrderTracker({
         </button>
 
         {receiptOpen && (
-          <div className="space-y-1.5 rounded-2xl border border-ink/10 bg-cream p-3 text-xs">
+          <div className="space-y-1.5 rounded-xl border border-ink/10 bg-steel/30 p-3 text-xs">
             {order.items.map((it) => (
-              <div key={it.dish_id} className="flex justify-between text-ink/80">
+              <div key={it.dish_id} className="flex justify-between text-ink/85">
                 <span className="truncate pr-2">
                   {it.quantity}× {it.name}
                 </span>
                 <span className="shrink-0 font-semibold tabular-nums">
-                  Rs. {it.line_total}
+                  ₹{it.line_total}
                 </span>
               </div>
             ))}
             <div className="border-t border-ink/10 pt-1.5 text-[11px] text-ink/65">
               <div className="flex justify-between">
                 <span>Subtotal</span>
-                <span className="tabular-nums">Rs. {order.subtotal}</span>
+                <span className="tabular-nums">₹{order.subtotal}</span>
               </div>
               <div className="flex justify-between">
                 <span>Delivery</span>
                 <span className="tabular-nums">
                   {order.delivery_fee === 0
                     ? "FREE"
-                    : `Rs. ${order.delivery_fee}`}
+                    : `₹${order.delivery_fee}`}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span>GST (5%)</span>
-                <span className="tabular-nums">Rs. {order.taxes}</span>
+                <span className="tabular-nums">₹{order.taxes}</span>
               </div>
             </div>
           </div>
@@ -388,14 +386,14 @@ export default function OrderTracker({
           type="button"
           disabled={cancelling}
           onClick={handleCancel}
-          className="mt-3.5 flex w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-chilli/40 bg-chilli/10 py-2.5 text-xs font-bold text-chilli transition hover:bg-chilli hover:text-cream disabled:opacity-50"
+          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-ink/20 bg-surface py-2 text-xs font-semibold text-ink transition hover:border-chilli hover:text-chilli disabled:opacity-50"
         >
-          <XOctagon className="h-4 w-4" />
-          <span>{cancelling ? "Cancelling Order…" : "Cancel Order"}</span>
+          <XOctagon className="h-3.5 w-3.5" />
+          <span>{cancelling ? "Cancelling order…" : "Cancel order"}</span>
         </button>
       ) : !isTerminal ? (
-        <p className="mt-3 text-center text-[11px] font-medium text-ink/55">
-          Kitchen is preparing your meal — cancellation window has closed.
+        <p className="mt-2.5 text-center text-[11px] text-ink/55">
+          Kitchen has started cooking — cancellation window has closed.
         </p>
       ) : null}
     </section>

@@ -1,10 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, Compass, ShoppingBag, Sparkles, X } from "lucide-react";
+import {
+  AlertCircle,
+  Compass,
+  Package,
+  ShoppingBag,
+  Sparkles,
+  WifiOff,
+  X,
+} from "lucide-react";
 import {
   ApiError,
   CartState,
+  ChatSessionSummary,
   OrderPreview,
   OrderState,
   UserProfile,
@@ -23,6 +32,7 @@ import ReplaceCartDialog, {
 } from "@/components/ReplaceCartDialog";
 import ChatPanel from "@/components/ChatPanel";
 import CartSidebar, { FREE_DELIVERY_THRESHOLD } from "@/components/CartSidebar";
+import HistorySidebar from "@/components/HistorySidebar";
 import OrderConfirmationModal from "@/components/OrderConfirmationModal";
 import OrderTracker from "@/components/OrderTracker";
 import { GenieMood } from "@/components/TiffinGenie";
@@ -43,9 +53,11 @@ export default function HomePage() {
   const [cart, setCart] = useState<CartState>(EMPTY_CART);
   const [orders, setOrders] = useState<OrderState[]>([]);
   const [activeOrder, setActiveOrder] = useState<OrderState | null>(null);
+  const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [externalPrompt, setExternalPrompt] = useState<string | null>(null);
   const [bootstrapping, setBootstrapping] = useState(true);
+  const [isOffline, setIsOffline] = useState(false);
 
   // Navigation, cart mutation & order confirmation state
   const [activeTab, setActiveTab] = useState<AppViewMode>("explore");
@@ -57,6 +69,9 @@ export default function HomePage() {
     useState<PendingReplaceCartAction | null>(null);
   const [replacingCart, setReplacingCart] = useState(false);
   const [uiNotice, setUiNotice] = useState<string | null>(null);
+  const [dietConflictNotice, setDietConflictNotice] = useState<string | null>(
+    null
+  );
   const [liveGenieMood, setLiveGenieMood] = useState<GenieMood | null>(null);
   const [liveGenieText, setLiveGenieText] = useState<string | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
@@ -66,6 +81,19 @@ export default function HomePage() {
   const [preloadedPreview, setPreloadedPreview] = useState<OrderPreview | null>(
     null
   );
+
+  // Browser online/offline status listener
+  useEffect(() => {
+    setIsOffline(typeof navigator !== "undefined" && !navigator.onLine);
+    const handleOffline = () => setIsOffline(true);
+    const handleOnline = () => setIsOffline(false);
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+    };
+  }, []);
 
   const hydrateSession = useCallback(
     async (jwt: string, preloadedUser?: UserProfile) => {
@@ -102,12 +130,14 @@ export default function HomePage() {
     setCart(EMPTY_CART);
     setOrders([]);
     setActiveOrder(null);
+    setSessions([]);
     setSessionId(null);
     setSelectedRestaurantId(null);
     setPendingReplace(null);
     setConfirmModalOpen(false);
     setPreloadedPreview(null);
     setUiNotice(null);
+    setDietConflictNotice(null);
     setActiveTab("explore");
   }
 
@@ -217,7 +247,7 @@ export default function HomePage() {
 
   const derivedStatusText =
     confirmModalOpen
-      ? "Awaiting your order confirmation"
+      ? "Not ordered yet — awaiting confirmation"
       : liveGenieText ||
         (activeOrder &&
         activeOrder.status !== "DELIVERED" &&
@@ -225,13 +255,13 @@ export default function HomePage() {
           ? `Order ${activeOrder.status.replaceAll("_", " ").toLowerCase()}`
           : cart.items.length > 0
           ? `${cart.items.reduce((acc, i) => acc + i.quantity, 0)} items in tiffin`
-          : "Guarding your plate");
+          : "Tiffin counter");
 
   if (bootstrapping) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-cream text-ink">
-        <p className="font-display text-lg font-semibold text-ink/70">
-          Warming up Twiggy Genie…
+      <main className="flex min-h-screen items-center justify-center bg-steel text-ink">
+        <p className="font-display text-base font-bold text-ink/75">
+          Opening Twiggy Genie counter…
         </p>
       </main>
     );
@@ -241,59 +271,170 @@ export default function HomePage() {
     return <OnboardingView onAuthenticated={hydrateSession} />;
   }
 
+  const totalCartItems = cart.items.reduce((acc, i) => acc + i.quantity, 0);
+  const liveOrderCount = orders.filter(
+    (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED"
+  ).length;
+
   return (
-    <div className="min-h-screen bg-cream pb-32 text-ink lg:pb-8">
+    <div className="min-h-screen bg-steel pb-32 text-ink lg:pb-8">
       <ProfileBar
         user={user}
         token={token}
+        cart={cart}
         activeTab={activeTab}
         onSelectTab={(tab) => {
           setActiveTab(tab);
+          if (tab === "explore") setSelectedRestaurantId(null);
         }}
+        onSearchCraving={handleAskGenie}
         genieMood={derivedMood}
         genieStatusText={derivedStatusText}
         onUserUpdated={setUser}
+        onDietConflictNotice={setDietConflictNotice}
         onLogout={handleLogout}
       />
 
-      {uiNotice && (
-        <div className="mx-auto max-w-7xl px-4 pt-3">
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 rounded-2xl border border-chilli/40 bg-chilli/10 px-4 py-3 text-xs font-semibold text-ink"
-          >
-            <div className="flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 shrink-0 text-chilli" />
-              <span>{uiNotice}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setUiNotice(null)}
-              aria-label="Dismiss message"
-              className="rounded-lg p-1 text-ink/60 hover:text-ink"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+      {/* Offline Banner */}
+      {isOffline && (
+        <div
+          role="status"
+          className="border-b border-marigold/40 bg-marigold/20 px-4 py-2 text-center text-xs font-semibold text-ink"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <WifiOff className="h-3.5 w-3.5" />
+            You appear to be offline — actions will resume as soon as your
+            connection returns.
+          </span>
         </div>
       )}
 
-      <main className="mx-auto grid max-w-7xl gap-6 p-4 lg:grid-cols-12">
-        <section className="min-w-0 space-y-5 lg:col-span-8">
-          {/* Mobile Live Order Tracker right at the top when active */}
-          {activeOrder && (
-            <div className="lg:hidden">
-              <OrderTracker
-                order={activeOrder}
-                recentOrders={orders}
-                token={token}
-                onOrderUpdated={upsertOrder}
-                onSelectOrder={setActiveOrder}
-              />
+      {/* Diet Conflict or UI Error Banner */}
+      {(dietConflictNotice || uiNotice) && (
+        <div className="mx-auto max-w-[1440px] space-y-2 px-3 pt-3 sm:px-5">
+          {dietConflictNotice && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded-xl border border-chilli/40 bg-surface px-4 py-2.5 text-xs font-semibold text-ink shadow-sm"
+            >
+              <div className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 text-chilli" />
+                <span>{dietConflictNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDietConflictNotice(null)}
+                aria-label="Dismiss diet conflict notice"
+                className="rounded-lg p-1 text-ink/60 hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
           )}
 
-          <div className={activeTab === "explore" ? "block" : "hidden"}>
+          {uiNotice && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded-xl border border-chilli/40 bg-surface px-4 py-2.5 text-xs font-semibold text-ink shadow-sm"
+            >
+              <div className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 text-chilli" />
+                <span>{uiNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUiNotice(null)}
+                aria-label="Dismiss notice"
+                className="rounded-lg p-1 text-ink/60 hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 3-Pane Desktop Shell: [260px History Rail | 1fr Explore/Genie | 340px Tiffin & Order] */}
+      <main className="mx-auto grid max-w-[1440px] gap-4 p-3 sm:px-5 sm:py-4 lg:grid-cols-[260px_minmax(0,1fr)_340px]">
+        {/* Left 260px Rail — Always Reachable on Desktop */}
+        <aside className="hidden lg:block">
+          <div className="sticky top-[70px]">
+            <HistorySidebar
+              token={token}
+              sessions={sessions}
+              activeSessionId={sessionId}
+              orders={orders}
+              activeOrderId={activeOrder?.id || null}
+              onSessionsLoaded={setSessions}
+              onOrdersLoaded={(list) => {
+                setOrders(list);
+                if (!activeOrder && list.length > 0) setActiveOrder(list[0]);
+              }}
+              onSelectSession={(sid) => {
+                setSessionId(sid);
+                setActiveTab("chat");
+              }}
+              onStartNewChat={() => {
+                setSessionId(null);
+                setActiveTab("chat");
+              }}
+              onSelectOrder={(ord) => setActiveOrder(ord)}
+            />
+          </div>
+        </aside>
+
+        {/* Center Workspace: Explore Kitchens / Menu / Ask Genie (+ Mobile Orders & History) */}
+        <section className="min-w-0 space-y-3">
+          {/* Desktop Mode Switcher */}
+          <div className="hidden items-center justify-between rounded-xl border border-ink/10 bg-surface p-1.5 shadow-sm lg:flex">
+            <div className="inline-flex gap-1">
+              <button
+                type="button"
+                onClick={() => setActiveTab("explore")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                  activeTab === "explore" || activeTab === "orders"
+                    ? "bg-leaf text-on-leaf"
+                    : "text-ink/75 hover:bg-steel"
+                }`}
+              >
+                <Compass className="h-3.5 w-3.5" />
+                Explore kitchens
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("chat")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                  activeTab === "chat"
+                    ? "bg-leaf text-on-leaf"
+                    : "text-ink/75 hover:bg-steel"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Ask Genie
+              </button>
+            </div>
+
+            {selectedRestaurantId && activeTab === "explore" && (
+              <button
+                type="button"
+                onClick={() => setSelectedRestaurantId(null)}
+                className="pr-2 text-xs font-semibold text-leaf hover:underline"
+              >
+                ← Back to all kitchens
+              </button>
+            )}
+          </div>
+
+          {/* Explore Tab (also shown on desktop if mobile 'orders' was selected) */}
+          <div
+            className={
+              activeTab === "explore"
+                ? "block"
+                : activeTab === "orders"
+                ? "hidden lg:block"
+                : "hidden"
+            }
+          >
             {selectedRestaurantId ? (
               <RestaurantMenuView
                 token={token}
@@ -315,6 +456,7 @@ export default function HomePage() {
             )}
           </div>
 
+          {/* Ask Genie Chat Tab */}
           <div className={activeTab === "chat" ? "block" : "hidden"}>
             <ChatPanel
               token={token}
@@ -323,6 +465,7 @@ export default function HomePage() {
               busyDishId={busyDishId}
               sessionId={sessionId}
               onSessionId={setSessionId}
+              onSessionsChanged={setSessions}
               onCartUpdate={setCart}
               onOrderUpdate={upsertOrder}
               onOpenRestaurant={(rid) => {
@@ -339,13 +482,54 @@ export default function HomePage() {
               onExternalPromptConsumed={() => setExternalPrompt(null)}
             />
           </div>
+
+          {/* Mobile Orders & Past Chats View */}
+          <div
+            className={
+              activeTab === "orders" ? "space-y-4 lg:hidden" : "hidden"
+            }
+          >
+            {activeOrder && (
+              <OrderTracker
+                order={activeOrder}
+                recentOrders={orders}
+                token={token}
+                onOrderUpdated={upsertOrder}
+                onSelectOrder={setActiveOrder}
+              />
+            )}
+
+            <HistorySidebar
+              token={token}
+              sessions={sessions}
+              activeSessionId={sessionId}
+              orders={orders}
+              activeOrderId={activeOrder?.id || null}
+              onSessionsLoaded={setSessions}
+              onOrdersLoaded={(list) => {
+                setOrders(list);
+                if (!activeOrder && list.length > 0) setActiveOrder(list[0]);
+              }}
+              onSelectSession={(sid) => {
+                setSessionId(sid);
+                setActiveTab("chat");
+              }}
+              onStartNewChat={() => {
+                setSessionId(null);
+                setActiveTab("chat");
+              }}
+              onSelectOrder={(ord) => setActiveOrder(ord)}
+            />
+          </div>
         </section>
 
-        <aside className="hidden space-y-4 lg:col-span-4 lg:block">
-          <div className="sticky top-28 space-y-4">
+        {/* Right 340px Tiffin Carrier & Active Order Column */}
+        <aside className="hidden lg:block">
+          <div className="sticky top-[70px] space-y-4">
             <CartSidebar
               cart={cart}
               token={token}
+              userDiet={user.diet}
               userBudget={user.budget}
               busyDishId={busyDishId}
               onCartChange={setCart}
@@ -388,10 +572,10 @@ export default function HomePage() {
         onOrderPlaced={handleOrderPlacedFromModal}
       />
 
-      {/* Mobile Cart Bottom-Sheet Drawer */}
+      {/* Mobile Tiffin Bottom-Sheet Drawer */}
       {mobileCartOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-[2px] lg:hidden"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 lg:hidden"
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobileCartOpen(false);
           }}
@@ -399,18 +583,18 @@ export default function HomePage() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Mobile Tiffin Cart Drawer"
-            className="max-h-[88vh] w-full overflow-y-auto rounded-t-3xl border-t-2 border-ink/15 bg-cream p-4 shadow-2xl"
+            aria-label="Mobile Steel Tiffin Drawer"
+            className="max-h-[88vh] w-full overflow-y-auto rounded-t-2xl border-t border-ink/15 bg-surface p-4 shadow-2xl"
           >
             <div className="mb-2 flex items-center justify-between px-1">
-              <span className="text-xs font-bold uppercase tracking-wider text-ink/55">
-                Tiffin Summary
+              <span className="text-xs font-bold uppercase tracking-wide text-ink/60">
+                Your steel tiffin
               </span>
               <button
                 type="button"
                 onClick={() => setMobileCartOpen(false)}
-                aria-label="Close cart drawer"
-                className="rounded-xl border border-ink/15 bg-semolina p-1.5 text-ink"
+                aria-label="Close tiffin drawer"
+                className="rounded-lg border border-ink/15 bg-steel p-1.5 text-ink"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -418,6 +602,7 @@ export default function HomePage() {
             <CartSidebar
               cart={cart}
               token={token}
+              userDiet={user.diet}
               userBudget={user.budget}
               busyDishId={busyDishId}
               onCartChange={setCart}
@@ -437,80 +622,79 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Floating Mobile Cart Bar when items are in cart */}
+      {/* Sticky Mobile Tiffin Bar (360px+) */}
       {cart.items.length > 0 && !mobileCartOpen && (
         <div className="fixed inset-x-3 bottom-16 z-30 lg:hidden">
           <button
             type="button"
             onClick={() => setMobileCartOpen(true)}
-            className="flex w-full items-center justify-between gap-3 rounded-2xl bg-ink px-4 py-3 text-left text-cream shadow-xl"
+            className="flex w-full items-center justify-between gap-3 rounded-xl bg-header px-3.5 py-2.5 text-left text-white shadow-lg"
           >
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs font-extrabold tabular-nums">
-                <ShoppingBag className="h-4 w-4 text-turmeric" />
+              <div className="flex items-center gap-1.5 text-xs font-bold tabular-nums">
+                <ShoppingBag className="h-4 w-4 text-marigold" />
                 <span>
-                  {cart.items.reduce((acc, i) => acc + i.quantity, 0)} item
-                  {cart.items.reduce((acc, i) => acc + i.quantity, 0) === 1
-                    ? ""
-                    : "s"}{" "}
-                  · Rs. {cart.estimated_total}
+                  {totalCartItems} item{totalCartItems === 1 ? "" : "s"} · ₹
+                  {cart.estimated_total}
                 </span>
               </div>
-              <div className="truncate text-[11px] text-cream/80">
+              <div className="truncate text-[11px] text-white/80">
                 {cart.subtotal >= FREE_DELIVERY_THRESHOLD
-                  ? "FREE delivery unlocked!"
-                  : `Add Rs. ${
+                  ? "Free delivery unlocked"
+                  : `Add ₹${
                       FREE_DELIVERY_THRESHOLD - cart.subtotal
-                    } more for FREE delivery`}
+                    } for free delivery`}
               </div>
             </div>
-            <span className="shrink-0 rounded-xl bg-chilli px-3 py-1.5 text-xs font-bold text-cream">
-              View Tiffin
+            <span className="shrink-0 rounded-lg bg-marigold px-3 py-1.5 text-xs font-bold text-[#17211C]">
+              View tiffin
             </span>
           </button>
         </div>
       )}
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Bottom Tabs: Explore · Genie · Orders */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 gap-1 border-t border-ink/15 bg-cream/95 px-3 py-2 backdrop-blur lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 gap-1 border-t border-ink/15 bg-surface px-2 py-1.5 lg:hidden"
       >
         <button
           type="button"
           onClick={() => setActiveTab("explore")}
-          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition ${
+          className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
             activeTab === "explore"
-              ? "bg-chilli text-cream"
-              : "text-ink/75 hover:bg-semolina"
+              ? "bg-leaf text-on-leaf"
+              : "text-ink/75 hover:bg-steel"
           }`}
         >
           <Compass className="h-4 w-4" />
-          Explore
+          <span>Explore</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab("chat")}
-          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition ${
+          className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
             activeTab === "chat"
-              ? "bg-chilli text-cream"
-              : "text-ink/75 hover:bg-semolina"
+              ? "bg-leaf text-on-leaf"
+              : "text-ink/75 hover:bg-steel"
           }`}
         >
           <Sparkles className="h-4 w-4" />
-          Genie
+          <span>Genie</span>
         </button>
         <button
           type="button"
-          onClick={() => setMobileCartOpen(true)}
-          className="flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold text-ink/75 transition hover:bg-semolina"
+          onClick={() => setActiveTab("orders")}
+          className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+            activeTab === "orders"
+              ? "bg-leaf text-on-leaf"
+              : "text-ink/75 hover:bg-steel"
+          }`}
         >
-          <ShoppingBag className="h-4 w-4" />
+          <Package className="h-4 w-4" />
           <span>
-            Tiffin
-            {cart.items.length > 0
-              ? ` (${cart.items.reduce((acc, i) => acc + i.quantity, 0)})`
-              : ""}
+            Orders
+            {liveOrderCount > 0 ? ` (${liveOrderCount})` : ""}
           </span>
         </button>
       </nav>

@@ -2,20 +2,21 @@
 
 import React, { useState } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
-  Bike,
   Clock,
   Lock,
   Minus,
   Plus,
-  ShoppingBag,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import {
   CartState,
+  DIET_LABELS,
+  DietType,
   clearCart,
   formatFriendlyError,
+  isCartItemDietCompatible,
 } from "@/lib/api";
 import { VegMark } from "./DietaryIcons";
 
@@ -24,6 +25,7 @@ export const FREE_DELIVERY_THRESHOLD = 500;
 export default function CartSidebar({
   cart,
   token,
+  userDiet = "veg",
   userBudget,
   busyDishId,
   onCartChange,
@@ -34,6 +36,7 @@ export default function CartSidebar({
 }: {
   cart: CartState;
   token: string;
+  userDiet?: DietType;
   userBudget?: number | null;
   busyDishId?: string | null;
   onCartChange: (c: CartState) => void;
@@ -65,6 +68,10 @@ export default function CartSidebar({
     cart.estimated_total > 0 &&
     cart.estimated_total > userBudget;
 
+  const conflictingItems = cart.items.filter(
+    (it) => !isCartItemDietCompatible(userDiet, it)
+  );
+
   async function handleClear() {
     setClearing(true);
     try {
@@ -79,25 +86,29 @@ export default function CartSidebar({
 
   return (
     <section
-      aria-label="Your Tiffin Cart"
-      className="rounded-3xl border-2 border-ink/10 bg-semolina/70 p-4 shadow-sm sm:p-5"
+      aria-label="Your Steel Tiffin Cart"
+      className="rounded-2xl border border-ink/12 bg-surface p-4 shadow-sm"
     >
-      {/* Header */}
-      <div className="mb-3.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-chilli/15 text-chilli">
-            <ShoppingBag className="h-4 w-4" />
-          </div>
-          <div>
-            <h2 className="font-display text-base font-extrabold text-ink">
-              Your Tiffin
+      {/* Header + Not Ordered Yet Status */}
+      <div className="flex items-start justify-between gap-2 border-b border-ink/10 pb-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="font-display text-base font-bold text-ink">
+              Steel Tiffin
             </h2>
-            {totalItemsCount > 0 && (
-              <p className="text-[11px] font-semibold tabular-nums text-ink/65">
-                {totalItemsCount} item{totalItemsCount === 1 ? "" : "s"}
-              </p>
+            {cart.items.length > 0 && (
+              <span className="rounded-md bg-marigold/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-ink">
+                Not ordered yet
+              </span>
             )}
           </div>
+          <p className="mt-0.5 text-xs tabular-nums text-ink/65">
+            {totalItemsCount === 0
+              ? "Empty carrier"
+              : `${cart.items.length} tier${
+                  cart.items.length === 1 ? "" : "s"
+                } · ${totalItemsCount} item${totalItemsCount === 1 ? "" : "s"}`}
+          </p>
         </div>
 
         {cart.items.length > 0 && (
@@ -105,37 +116,42 @@ export default function CartSidebar({
             type="button"
             disabled={clearing}
             onClick={handleClear}
-            className="inline-flex items-center gap-1 rounded-xl border border-ink/15 bg-cream px-2.5 py-1 text-xs font-bold text-ink/70 transition hover:border-chilli hover:text-chilli disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-lg border border-ink/15 bg-surface px-2.5 py-1 text-xs font-semibold text-ink/75 transition hover:bg-steel disabled:opacity-50"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            {clearing ? "Clearing…" : "Clear"}
+            {clearing ? "Clearing…" : "Empty"}
           </button>
         )}
       </div>
 
       {cart.items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-ink/15 bg-cream/70 px-4 py-8 text-center">
-          <Sparkles className="mx-auto h-6 w-6 text-turmeric" />
+        <div className="py-8 text-center">
+          {/* Quiet Empty Tiffin Illustration */}
+          <div className="mx-auto flex h-14 w-20 flex-col items-center justify-center gap-1">
+            <div className="h-2.5 w-8 rounded-t-md border-2 border-b-0 border-ink/35" />
+            <div className="h-4 w-14 rounded-sm border border-ink/30 bg-steel" />
+            <div className="h-4 w-14 rounded-b-md border border-ink/30 bg-steel/70" />
+          </div>
           <p className="mt-2 font-display text-sm font-bold text-ink">
-            Your tiffin is waiting to be filled
+            No tiers stacked yet
           </p>
-          <p className="mt-1 text-xs leading-relaxed text-ink/65">
-            Pick safe dishes from any kitchen or tell Genie what you&apos;re
-            craving! Free delivery kicks in at{" "}
-            <strong className="text-ink">Rs. 500</strong>.
+          <p className="mt-1 text-xs text-ink/65">
+            Tap <strong className="text-ink">Add</strong> on any dish or ask
+            Genie. Free delivery starts at{" "}
+            <strong className="tabular-nums text-ink">₹500</strong>.
           </p>
         </div>
       ) : (
-        <div className="space-y-3.5">
-          {/* Restaurant Badge */}
+        <div className="mt-3.5 space-y-3.5">
+          {/* Restaurant Header Row */}
           {cart.restaurant && (
-            <div className="rounded-2xl border border-ink/12 bg-cream px-3.5 py-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
                 {onOpenRestaurant ? (
                   <button
                     type="button"
                     onClick={() => onOpenRestaurant(cart.restaurant!.id)}
-                    className="truncate font-display text-sm font-bold text-ink hover:text-chilli"
+                    className="truncate font-display text-sm font-bold text-ink hover:text-leaf"
                   >
                     {cart.restaurant.name} →
                   </button>
@@ -144,200 +160,235 @@ export default function CartSidebar({
                     {cart.restaurant.name}
                   </div>
                 )}
-
-                {cart.eta_minutes != null && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-curry/10 px-2 py-0.5 font-bold tabular-nums text-curry">
-                    <Clock className="h-3 w-3" />
-                    {cart.eta_minutes}m
-                  </span>
-                )}
-              </div>
-              <div className="mt-0.5 flex items-center justify-between text-[11px] text-ink/65">
-                <span>
+                <div className="text-[11px] text-ink/60">
                   {cart.restaurant.cuisine} · {cart.restaurant.city}
-                </span>
-                {!cart.restaurant.is_open && (
-                  <span className="inline-flex items-center gap-1 font-bold text-chilli">
-                    <Lock className="h-3 w-3" />
-                    Closed now
-                  </span>
-                )}
+                </div>
               </div>
+
+              {!cart.restaurant.is_open ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-chilli/12 px-2 py-0.5 text-[11px] font-bold text-chilli">
+                  <Lock className="h-3 w-3" />
+                  Closed
+                </span>
+              ) : (
+                cart.eta_minutes != null && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-leaf/10 px-2 py-0.5 font-bold tabular-nums text-leaf">
+                    <Clock className="h-3 w-3" />
+                    ~{cart.eta_minutes}m
+                  </span>
+                )
+              )}
             </div>
           )}
 
-          {/* Free Delivery Progress Bar (Rs. 500 threshold) */}
-          <div className="rounded-2xl border border-ink/10 bg-cream px-3.5 py-2.5">
-            <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-bold text-ink">
-                <Bike
-                  className={`h-3.5 w-3.5 ${
-                    freeDeliveryUnlocked ? "text-curry" : "text-turmeric"
-                  }`}
-                />
-                {freeDeliveryUnlocked ? (
-                  <span className="text-curry">
-                    FREE delivery unlocked! (Saved Rs. 29)
-                  </span>
-                ) : (
-                  <span>
-                    Add{" "}
-                    <strong className="tabular-nums text-chilli">
-                      Rs. {amountToFreeDelivery}
-                    </strong>{" "}
-                    for FREE delivery
-                  </span>
-                )}
+          {/* Diet Switch Conflict Warning */}
+          {conflictingItems.length > 0 && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-chilli/40 bg-chilli/10 p-2.5 text-xs text-ink"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-chilli" />
+              <span>
+                <strong className="text-chilli">
+                  Doesn&apos;t match {DIET_LABELS[userDiet]}:
+                </strong>{" "}
+                remove{" "}
+                {conflictingItems.map((i) => i.name).join(", ")} or switch your
+                diet back before ordering.
               </span>
-              <span className="text-[11px] font-bold tabular-nums text-ink/60">
-                {Math.min(cart.subtotal, FREE_DELIVERY_THRESHOLD)}/
+            </div>
+          )}
+
+          {/* Stacked Steel Tiffin Carrier (One Tier Per Dish) */}
+          <div className="relative px-2 pt-3">
+            {/* Top Steel Handle Arch */}
+            <div
+              aria-hidden="true"
+              className="mx-auto h-3 w-16 rounded-t-lg border-2 border-b-0 border-ink/35 bg-steel/40"
+            />
+            {/* Side Latch Bars */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-4 left-0.5 w-1 rounded-full bg-ink/25"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-4 right-0.5 w-1 rounded-full bg-ink/25"
+            />
+
+            <div className="overflow-hidden rounded-xl border-2 border-ink/25 shadow-sm">
+              {cart.items.map((item, idx) => {
+                const isBusy = busyDishId === item.dish_id;
+                const dietConflict = !isCartItemDietCompatible(userDiet, item);
+                return (
+                  <div
+                    key={item.dish_id}
+                    className={`tiffin-metal motion-safe:animate-tiffin-tier-in flex items-center justify-between gap-2.5 px-3 py-2.5 text-xs ${
+                      idx > 0 ? "border-t-2 border-ink/20" : ""
+                    } ${dietConflict ? "ring-1 ring-inset ring-chilli/50" : ""}`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded bg-ink/10 px-1 py-0.2 font-mono text-[10px] font-bold tabular-nums text-ink/70">
+                          T{idx + 1}
+                        </span>
+                        <VegMark
+                          vegType={item.veg_type}
+                          jainFriendly={item.jain_friendly}
+                        />
+                        <span className="truncate font-semibold text-ink">
+                          {item.name}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-2 pl-6 text-[11px] tabular-nums text-ink/70">
+                        <span>
+                          ₹{item.unit_price} × {item.quantity} ={" "}
+                          <strong className="text-ink">₹{item.line_total}</strong>
+                        </span>
+                        {dietConflict && (
+                          <span className="font-bold text-chilli">
+                            · Not {DIET_LABELS[userDiet]}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-leaf/50 bg-surface px-1 py-0.5">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        aria-label={`Decrease quantity of ${item.name}`}
+                        onClick={() =>
+                          onMutateDish({
+                            dishId: item.dish_id,
+                            dishName: item.name,
+                            restaurantName: cart.restaurant?.name,
+                            quantity: item.quantity - 1,
+                            setQuantity: true,
+                          })
+                        }
+                        className="rounded p-1 text-leaf hover:bg-steel disabled:opacity-40"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <span className="w-4 text-center font-bold tabular-nums text-ink">
+                        {item.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        aria-label={`Increase quantity of ${item.name}`}
+                        onClick={() =>
+                          onMutateDish({
+                            dishId: item.dish_id,
+                            dishName: item.name,
+                            restaurantName: cart.restaurant?.name,
+                            quantity: item.quantity + 1,
+                            setQuantity: true,
+                          })
+                        }
+                        className="rounded p-1 text-leaf hover:bg-steel disabled:opacity-40"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Marigold Free-Delivery Progress Bar */}
+          <div className="rounded-lg border border-ink/10 bg-steel/55 px-3 py-2">
+            <div className="mb-1 flex items-center justify-between text-[11px] font-semibold">
+              {freeDeliveryUnlocked ? (
+                <span className="text-leaf">
+                  Free delivery unlocked (saved ₹29)
+                </span>
+              ) : (
+                <span className="text-ink/80">
+                  Add{" "}
+                  <strong className="tabular-nums text-ink">
+                    ₹{amountToFreeDelivery}
+                  </strong>{" "}
+                  for free delivery
+                </span>
+              )}
+              <span className="tabular-nums text-ink/60">
+                ₹{Math.min(cart.subtotal, FREE_DELIVERY_THRESHOLD)} / ₹
                 {FREE_DELIVERY_THRESHOLD}
               </span>
             </div>
-
             <div
               role="progressbar"
-              aria-label="Progress towards free delivery at Rs. 500"
+              aria-label="Free delivery progress"
               aria-valuenow={Math.min(cart.subtotal, FREE_DELIVERY_THRESHOLD)}
               aria-valuemin={0}
               aria-valuemax={FREE_DELIVERY_THRESHOLD}
-              className="h-2 w-full overflow-hidden rounded-full bg-semolina"
+              className="h-1.5 w-full overflow-hidden rounded-full bg-surface"
             >
               <div
                 style={{ width: `${progressPct}%` }}
-                className={`h-full rounded-full transition-all duration-300 ${
-                  freeDeliveryUnlocked ? "bg-curry" : "bg-turmeric"
+                className={`h-full rounded-full transition-all duration-200 ${
+                  freeDeliveryUnlocked ? "bg-leaf" : "bg-marigold"
                 }`}
               />
             </div>
           </div>
 
-          {/* Itemized Dish List */}
-          <div className="max-h-64 space-y-2 overflow-y-auto pr-0.5">
-            {cart.items.map((item) => {
-              const isBusy = busyDishId === item.dish_id;
-              return (
-                <div
-                  key={item.dish_id}
-                  className="flex items-center justify-between gap-2.5 rounded-2xl border border-ink/10 bg-cream px-3 py-2.5 text-xs"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <VegMark
-                        vegType={item.veg_type}
-                        jainFriendly={item.jain_friendly}
-                      />
-                      <span className="truncate font-bold text-ink">
-                        {item.name}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 pl-5 text-[11px] tabular-nums text-ink/65">
-                      Rs. {item.unit_price} × {item.quantity} ={" "}
-                      <strong className="text-ink">Rs. {item.line_total}</strong>
-                    </div>
-                  </div>
-
-                  <div className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-chilli/40 bg-semolina/55 px-1.5 py-1">
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      aria-label={`Decrease quantity of ${item.name}`}
-                      onClick={() =>
-                        onMutateDish({
-                          dishId: item.dish_id,
-                          dishName: item.name,
-                          restaurantName: cart.restaurant?.name,
-                          quantity: item.quantity - 1,
-                          setQuantity: true,
-                        })
-                      }
-                      className="rounded-md p-1 text-chilli transition hover:bg-cream disabled:opacity-40"
-                    >
-                      <Minus className="h-3 w-3" />
-                    </button>
-                    <span className="w-5 text-center font-extrabold tabular-nums text-ink">
-                      {item.quantity}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      aria-label={`Increase quantity of ${item.name}`}
-                      onClick={() =>
-                        onMutateDish({
-                          dishId: item.dish_id,
-                          dishName: item.name,
-                          restaurantName: cart.restaurant?.name,
-                          quantity: item.quantity + 1,
-                          setQuantity: true,
-                        })
-                      }
-                      className="rounded-md p-1 text-chilli transition hover:bg-cream disabled:opacity-40"
-                    >
-                      <Plus className="h-3 w-3" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Clear Bill & GST Breakdown */}
-          <div className="space-y-1.5 rounded-2xl border border-ink/10 bg-cream p-3.5 text-xs">
-            <div className="flex justify-between text-ink/75">
-              <span>Item Subtotal</span>
+          {/* Itemized Bill */}
+          <div className="space-y-1 border-t border-ink/10 pt-3 text-xs">
+            <div className="flex justify-between text-ink/70">
+              <span>Item subtotal</span>
               <span className="font-semibold tabular-nums text-ink">
-                Rs. {cart.subtotal}
+                ₹{cart.subtotal}
               </span>
             </div>
-
-            <div className="flex justify-between text-ink/75">
-              <span>Delivery Partner Fee</span>
-              {cart.delivery_fee === 0 ? (
-                <span className="inline-flex items-center gap-1.5 font-bold tabular-nums text-curry">
-                  <span className="text-ink/40 line-through">Rs. 29</span>
-                  <span>FREE</span>
-                </span>
-              ) : (
-                <span className="font-semibold tabular-nums text-ink">
-                  Rs. {cart.delivery_fee}
-                </span>
-              )}
-            </div>
-
-            <div className="flex justify-between text-ink/75">
-              <span>GST &amp; Taxes (5%)</span>
+            <div className="flex justify-between text-ink/70">
+              <span>Delivery fee</span>
               <span className="font-semibold tabular-nums text-ink">
-                Rs. {cart.taxes}
+                {cart.delivery_fee === 0 ? (
+                  <span className="text-leaf">FREE</span>
+                ) : (
+                  `₹${cart.delivery_fee}`
+                )}
               </span>
             </div>
-
-            <div className="flex items-baseline justify-between border-t border-ink/10 pt-2 text-sm font-extrabold text-ink">
-              <span>Estimated Total</span>
-              <span className="font-display text-base tabular-nums text-chilli">
-                Rs. {cart.estimated_total}
+            <div className="flex justify-between text-ink/70">
+              <span>GST (5%)</span>
+              <span className="font-semibold tabular-nums text-ink">
+                ₹{cart.taxes}
               </span>
+            </div>
+            <div className="flex justify-between border-t border-ink/10 pt-2 text-sm font-bold text-ink">
+              <span>To pay</span>
+              <span className="tabular-nums">₹{cart.estimated_total}</span>
             </div>
 
             {overBudget && (
-              <div className="mt-1 rounded-xl border border-turmeric/45 bg-turmeric/15 px-2.5 py-1.5 text-[11px] font-semibold text-ink">
-                Heads up: Rs. {cart.estimated_total - (userBudget || 0)} above
-                your Rs. {userBudget} target budget.
-              </div>
+              <p className="pt-1 text-[11px] font-semibold tabular-nums text-ink/75">
+                Above your ₹{userBudget} soft meal budget (still allowed if
+                confirmed).
+              </p>
+            )}
+            {cart.estimated_total > 2000 && (
+              <p className="pt-0.5 text-[11px] font-semibold text-ink/75">
+                Orders above ₹2,000 require one extra confirmation tick at
+                checkout.
+              </p>
             )}
           </div>
 
-          {/* Primary Review & Confirm CTA */}
           <button
             type="button"
-            disabled={cart.restaurant?.is_open === false}
+            disabled={
+              Boolean(cart.restaurant && !cart.restaurant.is_open) ||
+              conflictingItems.length > 0
+            }
             onClick={onReviewOrder}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-chilli px-4 py-3 text-sm font-bold text-cream shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chilli"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-leaf px-4 py-2.5 text-xs font-bold text-on-leaf transition active:scale-[0.99] hover:opacity-95 disabled:opacity-45 sm:text-sm"
           >
-            <span>
-              {cart.restaurant?.is_open === false
-                ? "Kitchen Currently Closed"
-                : "Review & Confirm Order"}
-            </span>
+            <span>Review &amp; confirm bill</span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>

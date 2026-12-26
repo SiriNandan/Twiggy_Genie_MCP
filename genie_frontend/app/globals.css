@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500..800;1,9..144,500..700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Figtree:wght@400;500;600;700&display=swap");
 
 @tailwind base;
 @tailwind components;
@@ -6,34 +6,58 @@
 
 :root,
 :root[data-theme="light"] {
-  --font-display: "Fraunces";
-  --font-sans: "Plus Jakarta Sans";
-  /* Light Mode — Sunlit Tiffin */
-  --rgb-cream: 255 251 244;     /* #FFFBF4 Cardamom Cream */
-  --rgb-semolina: 244 235 220;  /* #F4EBDC Toasted Semolina */
-  --rgb-ink: 36 25 20;          /* #241914 Tamarind Ink */
-  --rgb-chilli: 200 67 31;      /* #C8431F Kashmiri Chilli */
-  --rgb-turmeric: 232 155 30;   /* #E89B1E Turmeric Marigold */
-  --rgb-curry: 31 122 76;       /* #1F7A4C Curry Leaf */
+  --font-display: "Bricolage Grotesque";
+  --font-sans: "Figtree";
+
+  /* Light Mode — Bengaluru Tiffin Counter */
+  --rgb-leaf: 20 83 45;         /* #14532D Leaf Green (header, primary) */
+  --rgb-header: 20 83 45;       /* #14532D Header bar */
+  --rgb-on-leaf: 255 255 255;   /* #FFFFFF Text on leaf green */
+  --rgb-surface: 255 255 255;   /* #FFFFFF Crisp card/sheet surface */
+  --rgb-steel: 231 236 234;     /* #E7ECEA Brushed steel page canvas */
+  --rgb-marigold: 245 163 0;    /* #F5A300 Marigold (offers, progress) */
+  --rgb-chilli: 198 40 40;      /* #C62828 Chilli (spice & non-veg ONLY) */
+  --rgb-ink: 23 33 28;          /* #17211C Deep ink text */
+
+  /* Legacy aliases mapped to Tiffin Counter tokens */
+  --rgb-cream: 255 255 255;
+  --rgb-semolina: 231 236 234;
+  --rgb-curry: 20 83 45;
+  --rgb-turmeric: 245 163 0;
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
-  /* Dark Mode — Midnight Tandoor */
-  --rgb-cream: 22 17 15;        /* #16110F Roasted Clove Canvas */
-  --rgb-semolina: 37 29 24;     /* #251D18 Warm Earthenware Surface */
-  --rgb-ink: 247 239 229;       /* #F7EFE5 Basmati Ivory Text */
-  --rgb-chilli: 242 116 73;     /* #F27449 Warm Saffron Chilli */
-  --rgb-turmeric: 245 180 59;   /* #F5B43B Golden Turmeric */
-  --rgb-curry: 62 207 132;      /* #3ECF84 Fresh Curry Mint */
+  /* Dark Mode — Night Counter (WCAG AA/AAA contrast verified) */
+  --rgb-leaf: 45 180 98;        /* #2DB462 Accessible Leaf Accent on dark */
+  --rgb-header: 15 46 28;       /* #0F2E1C Deep Leaf Header */
+  --rgb-on-leaf: 11 24 16;      /* #0B1810 Dark ink on bright leaf button */
+  --rgb-surface: 22 32 27;      /* #16201B Elevated slate-leaf surface */
+  --rgb-steel: 13 20 17;        /* #0D1411 Dark steel canvas */
+  --rgb-marigold: 251 191 36;   /* #FBBF24 Marigold */
+  --rgb-chilli: 239 83 80;      /* #EF5350 Chilli (spice & non-veg ONLY) */
+  --rgb-ink: 236 242 239;       /* #ECF2EF Crisp light text */
+
+  --rgb-cream: 22 32 27;
+  --rgb-semolina: 31 44 37;
+  --rgb-curry: 45 180 98;
+  --rgb-turmeric: 251 191 36;
   color-scheme: dark;
 }
 
 body {
-  background-color: rgb(var(--rgb-cream));
+  background-color: rgb(var(--rgb-steel));
   color: rgb(var(--rgb-ink));
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
-  transition: background-color 180ms ease, color 180ms ease;
+  font-feature-settings: "cv02", "cv03", "cv04";
+}
+
+.tiffin-metal {
+  background: linear-gradient(
+    180deg,
+    rgb(var(--rgb-surface)) 0%,
+    rgb(var(--rgb-steel) / 0.65) 100%
+  );
 }
 
 @media (prefers-reduced-motion: reduce) {

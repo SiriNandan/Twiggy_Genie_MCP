@@ -20,7 +20,6 @@ import {
   previewOrderApi,
 } from "@/lib/api";
 import { VegMark } from "./DietaryIcons";
-import TiffinGenie from "./TiffinGenie";
 
 export default function OrderConfirmationModal({
   open,
@@ -73,7 +72,6 @@ export default function OrderConfirmationModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialPreview]);
 
-  // Countdown timer for confirmation_id expiration
   useEffect(() => {
     if (!open || !preview?.expires_at) {
       setSecondsLeft(null);
@@ -109,10 +107,10 @@ export default function OrderConfirmationModal({
   const isExpired = secondsLeft !== null && secondsLeft <= 0;
 
   async function handleConfirmPlaceOrder() {
-    if (!preview || placing) return;
+    if (!preview || placing || isExpired) return;
     if (needsHighValueConfirm && !highValueChecked) {
       setError(
-        "Please tick the confirmation checkbox for orders over Rs. 2,000 before placing your order."
+        "Please tick the high-value confirmation box for orders above ₹2,000."
       );
       return;
     }
@@ -126,10 +124,12 @@ export default function OrderConfirmationModal({
       });
       await onOrderPlaced(placed);
     } catch (err) {
-      if (
+      if (err instanceof ApiError && err.code === "CONFIRMATION_EXPIRED") {
+        setSecondsLeft(0);
+        setError("Bill expired. Get a new one.");
+      } else if (
         err instanceof ApiError &&
-        (err.code === "CONFIRMATION_EXPIRED" ||
-          err.code === "CONFIRMATION_INVALIDATED" ||
+        (err.code === "CONFIRMATION_INVALIDATED" ||
           err.code === "CONFIRMATION_ALREADY_USED")
       ) {
         setError(formatFriendlyError(err));
@@ -138,7 +138,7 @@ export default function OrderConfirmationModal({
           setPreview(refreshed);
           setHighValueChecked(false);
         } catch {
-          // Keep friendly error visible
+          // Keep message visible
         }
       } else {
         setError(formatFriendlyError(err));
@@ -157,7 +157,7 @@ export default function OrderConfirmationModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 sm:items-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !placing) onClose();
       }}
@@ -166,98 +166,128 @@ export default function OrderConfirmationModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-order-title"
-        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border-2 border-ink/15 bg-cream p-5 shadow-2xl sm:rounded-3xl sm:p-6"
+        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-ink/15 bg-surface p-5 shadow-2xl sm:rounded-2xl sm:p-6"
       >
-        {/* Top Bar */}
+        {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-ink/10 pb-4">
-          <div className="flex items-center gap-3">
-            <TiffinGenie mood="preview" size="sm" />
-            <div>
+          <div>
+            <div className="flex items-center gap-2">
               <h2
                 id="confirm-order-title"
-                className="font-display text-xl font-extrabold text-ink"
+                className="font-display text-lg font-bold text-ink sm:text-xl"
               >
-                Review &amp; Confirm Order
+                Confirm your tiffin order
               </h2>
-              <p className="text-xs text-ink/65">
-                Nothing is placed until you tap Confirm below.
-              </p>
+              <span className="rounded-md bg-marigold/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-ink">
+                Not ordered yet
+              </span>
             </div>
+            <p className="mt-0.5 text-xs text-ink/65">
+              Nothing is charged until you press Confirm below.
+            </p>
           </div>
 
           <div className="flex items-center gap-2">
             {formattedTimer && (
               <span
-                title="Preview lock timer"
-                className={`rounded-full px-2.5 py-1 text-[11px] font-bold tabular-nums ${
+                title="Confirmation ID expiry countdown"
+                className={`rounded-md px-2 py-1 text-xs font-bold tabular-nums ${
                   isExpired
-                    ? "bg-chilli/15 text-chilli"
-                    : "bg-semolina text-ink/75"
+                    ? "bg-chilli/12 text-chilli"
+                    : "bg-steel text-ink/80"
                 }`}
               >
-                {isExpired ? "Expired" : `${formattedTimer}`}
+                {isExpired ? "Expired" : formattedTimer}
               </span>
             )}
             <button
               type="button"
               disabled={placing}
               onClick={onClose}
-              aria-label="Close confirmation screen"
-              className="rounded-xl border border-ink/15 bg-semolina p-1.5 text-ink hover:bg-semolina/70"
+              aria-label="Close checkout dialog"
+              className="rounded-lg border border-ink/15 bg-steel p-1.5 text-ink hover:opacity-80"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        {error && (
+        {/* Expired Confirmation Banner */}
+        {isExpired && (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2.5 rounded-2xl border border-chilli/40 bg-chilli/10 p-3.5 text-xs font-semibold text-ink"
+            className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-chilli/35 bg-chilli/10 p-3 text-xs font-semibold text-ink"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-chilli" />
-            <span>{error}</span>
+            <span>Bill expired. Get a new one.</span>
+            <button
+              type="button"
+              onClick={loadFreshPreview}
+              className="shrink-0 rounded-lg bg-leaf px-3 py-1.5 text-xs font-semibold text-on-leaf"
+            >
+              Get a new one
+            </button>
+          </div>
+        )}
+
+        {error && !isExpired && (
+          <div
+            role="alert"
+            className="mt-4 flex items-start justify-between gap-2.5 rounded-lg border border-chilli/35 bg-chilli/10 p-3 text-xs font-semibold text-ink"
+          >
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-chilli" />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={loadFreshPreview}
+              className="shrink-0 rounded-md border border-ink/15 bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink"
+            >
+              Refresh bill
+            </button>
           </div>
         )}
 
         {loadingPreview ? (
           <div className="py-12 text-center">
-            <RefreshCw className="mx-auto h-6 w-6 animate-spin text-chilli" />
-            <p className="mt-2 font-display text-sm font-bold text-ink">
-              Checking guardrails &amp; calculating your bill…
+            <RefreshCw className="mx-auto h-5 w-5 animate-spin text-leaf" />
+            <p className="mt-2 text-xs font-semibold text-ink/75">
+              Verifying guardrails &amp; preparing fresh bill…
             </p>
           </div>
         ) : preview ? (
           <div className="mt-4 space-y-4">
-            {/* Kitchen & Delivery Destination */}
-            <div className="rounded-2xl border border-ink/12 bg-semolina/65 p-3.5 text-xs">
+            {/* Kitchen & Pinned Profile Address */}
+            <div className="rounded-xl border border-ink/10 bg-steel/50 p-3.5 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <div className="font-display text-base font-bold text-ink">
+                <span className="font-display text-sm font-bold text-ink">
                   {preview.restaurant?.name || "Selected Kitchen"}
-                </div>
+                </span>
                 {preview.eta_minutes != null && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-curry/15 px-2.5 py-0.5 font-bold tabular-nums text-curry">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-leaf/10 px-2 py-0.5 font-bold tabular-nums text-leaf">
                     <Clock className="h-3 w-3" />
                     ~{preview.eta_minutes} min
                   </span>
                 )}
               </div>
               <div className="mt-1.5 flex items-start gap-1.5 text-ink/75">
-                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-chilli" />
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-leaf" />
                 <span>
-                  Delivering to:{" "}
-                  <strong className="text-ink">{preview.delivery_address}</strong>
+                  Delivering to profile address:{" "}
+                  <strong className="text-ink">
+                    {preview.delivery_address}
+                  </strong>
                 </span>
               </div>
             </div>
 
             {/* Itemized Dishes */}
-            <div className="rounded-2xl border border-ink/10 bg-cream p-3.5">
-              <div className="mb-2 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-ink/55">
-                <span>Items Verified Safe</span>
-                <span className="inline-flex items-center gap-1 text-curry">
+            <div className="rounded-xl border border-ink/10 bg-surface p-3.5">
+              <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-ink/60">
+                <span>Tiffin items</span>
+                <span className="inline-flex items-center gap-1 text-leaf">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  Guardrails Passed
+                  Diet &amp; allergen verified
                 </span>
               </div>
               <div className="divide-y divide-ink/10">
@@ -274,12 +304,12 @@ export default function OrderConfirmationModal({
                       <span className="truncate font-semibold text-ink">
                         {it.name}
                       </span>
-                      <span className="shrink-0 rounded-md bg-semolina px-1.5 py-0.5 font-bold tabular-nums text-ink/75">
+                      <span className="shrink-0 rounded bg-steel px-1.5 py-0.5 font-bold tabular-nums text-ink/75">
                         ×{it.quantity}
                       </span>
                     </div>
                     <span className="shrink-0 font-bold tabular-nums text-ink">
-                      Rs. {it.line_total}
+                      ₹{it.line_total}
                     </span>
                   </div>
                 ))}
@@ -287,138 +317,84 @@ export default function OrderConfirmationModal({
             </div>
 
             {/* Bill Breakdown */}
-            <div className="space-y-1.5 rounded-2xl border border-ink/10 bg-semolina/45 p-4 text-xs">
+            <div className="space-y-1.5 rounded-xl border border-ink/10 bg-steel/40 p-3.5 text-xs">
               <div className="flex justify-between text-ink/75">
-                <span>Item Subtotal</span>
+                <span>Item subtotal</span>
                 <span className="font-semibold tabular-nums text-ink">
-                  Rs. {preview.subtotal}
+                  ₹{preview.subtotal}
                 </span>
               </div>
               <div className="flex justify-between text-ink/75">
-                <span>Delivery Partner Fee</span>
-                <span
-                  className={`font-bold tabular-nums ${
-                    preview.delivery_fee === 0 ? "text-curry" : "text-ink"
-                  }`}
-                >
-                  {preview.delivery_fee === 0
-                    ? "FREE"
-                    : `Rs. ${preview.delivery_fee}`}
-                </span>
-              </div>
-              <div className="flex justify-between text-ink/75">
-                <span>GST &amp; Taxes (5%)</span>
+                <span>Delivery fee</span>
                 <span className="font-semibold tabular-nums text-ink">
-                  Rs. {preview.taxes}
+                  {preview.delivery_fee === 0 ? (
+                    <span className="text-leaf">FREE</span>
+                  ) : (
+                    `₹${preview.delivery_fee}`
+                  )}
                 </span>
               </div>
-              <div className="flex items-baseline justify-between border-t border-ink/15 pt-2.5 text-base font-extrabold text-ink">
-                <span>Total to Pay</span>
-                <span className="font-display text-xl tabular-nums text-chilli">
-                  Rs. {preview.total_amount}
+              <div className="flex justify-between text-ink/75">
+                <span>GST (5%)</span>
+                <span className="font-semibold tabular-nums text-ink">
+                  ₹{preview.taxes}
                 </span>
+              </div>
+              <div className="flex justify-between border-t border-ink/10 pt-2 text-sm font-bold text-ink">
+                <span>Total payable</span>
+                <span className="tabular-nums">₹{preview.total_amount}</span>
               </div>
             </div>
 
-            {/* Budget Warning */}
-            {preview.budget_exceeded && preview.budget_limit != null && (
-              <div className="flex items-start gap-2.5 rounded-2xl border border-turmeric/60 bg-turmeric/20 p-3 text-xs font-semibold text-ink">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-chilli" />
-                <span>
-                  This order of{" "}
-                  <strong className="tabular-nums">
-                    Rs. {preview.total_amount}
-                  </strong>{" "}
-                  is above your stated target budget of{" "}
-                  <strong className="tabular-nums">
-                    Rs. {preview.budget_limit}
-                  </strong>
-                  .
-                </span>
-              </div>
-            )}
-
-            {/* Extra High-Value Confirmation Step (> Rs. 2,000) */}
+            {/* Extra Tick Above ₹2,000 */}
             {needsHighValueConfirm && (
-              <div className="rounded-2xl border-2 border-chilli/50 bg-chilli/10 p-4">
-                <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-chilli">
-                  <AlertTriangle className="h-4 w-4" />
-                  Extra Confirmation Required (Above Rs. 2,000)
-                </div>
-                <label
-                  htmlFor="high-value-confirm-check"
-                  className="mt-2.5 flex cursor-pointer items-start gap-2.5 text-xs font-semibold leading-relaxed text-ink"
-                >
-                  <input
-                    id="high-value-confirm-check"
-                    type="checkbox"
-                    checked={highValueChecked}
-                    onChange={(e) => setHighValueChecked(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-chilli"
-                  />
-                  <span>
-                    Yes, I have reviewed the quantities and explicitly confirm
-                    placing this large order of{" "}
-                    <strong className="tabular-nums text-chilli">
-                      Rs. {preview.total_amount}
-                    </strong>
-                    .
-                  </span>
-                </label>
-              </div>
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-marigold bg-marigold/15 p-3 text-xs text-ink">
+                <input
+                  type="checkbox"
+                  checked={highValueChecked}
+                  onChange={(e) => setHighValueChecked(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded accent-[#14532D]"
+                />
+                <span>
+                  <strong className="inline-flex items-center gap-1 font-bold">
+                    <AlertTriangle className="h-3.5 w-3.5 text-ink" />
+                    High-value order above ₹2,000:
+                  </strong>{" "}
+                  I confirm placing this ₹{preview.total_amount} bulk order.
+                </span>
+              </label>
             )}
 
-            {/* Footer Buttons */}
-            <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-2">
+            {/* Single-Submit Footer */}
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
                 disabled={placing}
                 onClick={onClose}
-                className="rounded-2xl border-2 border-ink/15 bg-semolina/70 px-4 py-3 text-xs font-bold text-ink transition hover:border-ink/35 disabled:opacity-50"
+                className="rounded-lg border border-ink/15 bg-surface px-4 py-2.5 text-xs font-semibold text-ink transition hover:bg-steel disabled:opacity-50"
               >
-                Back to Tiffin
+                Edit tiffin
               </button>
-
-              {isExpired ? (
-                <button
-                  type="button"
-                  onClick={loadFreshPreview}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-turmeric px-4 py-3 text-xs font-extrabold text-cream shadow-sm"
-                >
-                  <RefreshCw className="h-4 w-4" />
-                  Refresh Expired Summary
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={
-                    placing || (needsHighValueConfirm && !highValueChecked)
-                  }
-                  onClick={handleConfirmPlaceOrder}
-                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-curry px-4 py-3 text-sm font-bold text-cream shadow-md transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-curry"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>
-                    {placing
-                      ? "Placing Order…"
-                      : `Confirm & Place · Rs. ${preview.total_amount}`}
-                  </span>
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={
+                  placing ||
+                  isExpired ||
+                  (needsHighValueConfirm && !highValueChecked)
+                }
+                onClick={handleConfirmPlaceOrder}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-leaf px-4 py-2.5 text-xs font-bold text-on-leaf transition active:scale-[0.99] hover:opacity-95 disabled:opacity-45"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>
+                  {placing
+                    ? "Placing order…"
+                    : `Confirm · ₹${preview.total_amount}`}
+                </span>
+              </button>
             </div>
           </div>
-        ) : (
-          <div className="py-6 text-center">
-            <button
-              type="button"
-              onClick={loadFreshPreview}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-chilli px-4 py-2 text-xs font-bold text-cream"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Try Loading Summary Again
-            </button>
-          </div>
-        )}
+        ) : null}
       </div>
     </div>
   );

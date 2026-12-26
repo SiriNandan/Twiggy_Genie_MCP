@@ -91,7 +91,8 @@ export interface MatchingDishPreview {
   price: number;
   spice_level: number;
   eta_minutes: number;
-  rating: number;
+  rating?: number;
+  allergens?: string[];
 }
 
 export interface RestaurantSummary {
@@ -113,6 +114,8 @@ export interface RestaurantSummary {
 export interface RestaurantSearchResponse {
   restaurants: RestaurantSummary[];
   total_found: number;
+  empty_reason?: string | null;
+  suggestion?: string | null;
 }
 
 export interface MenuDish {
@@ -419,10 +422,22 @@ export async function updateProfile(
   });
 }
 
+export function isCartItemDietCompatible(
+  diet: DietType,
+  item: { veg_type: string; jain_friendly?: boolean }
+): boolean {
+  const vt = (item.veg_type || "veg").toLowerCase();
+  if (diet === "jain") return vt === "veg" && Boolean(item.jain_friendly);
+  if (diet === "veg") return vt === "veg";
+  if (diet === "eggetarian") return vt === "veg" || vt === "egg";
+  return true;
+}
+
 export interface RestaurantFilterParams {
   city?: string;
   cuisine?: string;
   max_price?: number;
+  max_total?: number;
   min_rating?: number;
   max_eta?: number;
   spice_level?: number;
@@ -442,6 +457,9 @@ export async function fetchRestaurants(
   if (params.cuisine) sp.set("cuisine", params.cuisine);
   if (params.max_price != null && params.max_price >= 1) {
     sp.set("max_price", String(params.max_price));
+  }
+  if (params.max_total != null && params.max_total >= 1) {
+    sp.set("max_total", String(params.max_total));
   }
   if (params.min_rating != null) {
     sp.set("min_rating", String(params.min_rating));
@@ -474,6 +492,7 @@ export async function fetchRestaurants(
 export interface MenuFilterParams {
   include_ineligible?: boolean;
   max_price?: number;
+  max_total?: number;
   spice_level?: number;
   min_spice_level?: number;
   max_spice_level?: number;
@@ -491,6 +510,9 @@ export async function fetchRestaurantMenu(
   }
   if (params.max_price != null && params.max_price >= 1) {
     sp.set("max_price", String(params.max_price));
+  }
+  if (params.max_total != null && params.max_total >= 1) {
+    sp.set("max_total", String(params.max_total));
   }
   if (params.spice_level != null) {
     sp.set("spice_level", String(params.spice_level));

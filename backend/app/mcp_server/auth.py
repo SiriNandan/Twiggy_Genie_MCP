@@ -13,17 +13,33 @@ current_mcp_user_id: ContextVar[str | None] = ContextVar(
 )
 
 
+def _scope_origin(scope: dict[str, Any]) -> str:
+    hdrs = {k.lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+    host = (hdrs.get(b"x-forwarded-host") or hdrs.get(b"host") or "localhost:8000").split(",")[0].strip()
+    proto = (hdrs.get(b"x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if proto in ("https", "http"):
+        scheme = proto
+    elif host.startswith(("localhost", "127.0.0.1", "test")):
+        scheme = scope.get("scheme") or "http"
+    else:
+        scheme = "https"
+    return f"{scheme}://{host}"
+
+
 async def _send_json_error(
-    send: Any, status_code: int, code: str, message: str
+    scope: dict[str, Any], send: Any, status_code: int, code: str, message: str
 ) -> None:
     body = json.dumps({"error": code, "message": message}).encode("utf-8")
     headers = [
         (b"content-type", b"application/json"),
         (b"content-length", str(len(body)).encode("ascii")),
         (b"access-control-allow-origin", b"*"),
+        (b"access-control-expose-headers", b"WWW-Authenticate, Mcp-Session-Id"),
     ]
     if status_code == 401:
-        headers.append((b"www-authenticate", b"Bearer"))
+        origin = _scope_origin(scope)
+        www_val = f'Bearer resource_metadata="{origin}/.well-known/oauth-protected-resource"'
+        headers.append((b"www-authenticate", www_val.encode("latin-1")))
     await send({"type": "http.response.start", "status": status_code, "headers": headers})
     await send({"type": "http.response.body", "body": body})
 
@@ -66,7 +82,7 @@ class MCPBearerAuthMiddleware:
 
         if not raw_auth or not raw_auth.lower().startswith("bearer "):
             await _send_json_error(
-                send, 401, "UNAUTHORIZED", "Missing Authorization: Bearer <token> header."
+                scope, send, 401, "UNAUTHORIZED", "Missing Authorization: Bearer <token> header."
             )
             return
 
@@ -74,13 +90,13 @@ class MCPBearerAuthMiddleware:
         try:
             user_id = decode_access_token(token)
         except ValueError as exc:
-            await _send_json_error(send, 401, "UNAUTHORIZED", str(exc))
+            await _send_json_error(scope, send, 401, "UNAUTHORIZED", str(exc))
             return
 
         async with get_session_factory()() as db:
             user = await db.get(User, user_id)
             if user is None:
-                await _send_json_error(send, 401, "UNAUTHORIZED", "User not found.")
+                await _send_json_error(scope, send, 401, "UNAUTHORIZED", "User not found.")
                 return
 
         ctx_token = current_mcp_user_id.set(user_id)

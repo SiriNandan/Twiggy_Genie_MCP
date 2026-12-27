@@ -12,6 +12,7 @@ from backend.app.api.auth import router as auth_router
 from backend.app.api.carts import router as carts_router
 from backend.app.api.chat import router as chat_router
 from backend.app.api.eval import router as eval_router
+from backend.app.api.oauth import router as oauth_router
 from backend.app.api.orders import router as orders_router
 from backend.app.api.restaurants import router as restaurants_router
 from backend.app.config import get_settings
@@ -76,7 +77,7 @@ def create_app() -> FastAPI:
         allow_credentials=(origins != ["*"]),
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["Mcp-Session-Id"],
+        expose_headers=["Mcp-Session-Id", "WWW-Authenticate"],
     )
 
     @app.exception_handler(CommerceError)
@@ -109,6 +110,7 @@ def create_app() -> FastAPI:
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    app.include_router(oauth_router)
     app.include_router(auth_router)
     app.include_router(eval_router)
     app.include_router(restaurants_router)

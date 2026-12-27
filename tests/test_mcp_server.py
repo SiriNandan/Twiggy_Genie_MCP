@@ -289,3 +289,132 @@ async def test_mcp_typed_output_schemas_is_error_and_bridge_compatibility(seeded
                 [],
             )
             assert scored["passed"] is True
+
+
+@pytest.mark.asyncio
+async def test_mcp_oauth21_discovery_dcr_pkce_s256_flow(seeded_engine):
+    import base64
+    import hashlib
+    from urllib.parse import parse_qs, urlsplit
+
+    app = create_app()
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            # 1. Unauthenticated /mcp returns 401 with RFC 9728 WWW-Authenticate resource_metadata
+            r_unauth = await client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+            assert r_unauth.status_code == 401
+            assert "/.well-known/oauth-protected-resource" in r_unauth.headers.get("www-authenticate", "")
+
+            # 2. Protected resource & authorization server metadata discovery
+            prm = (await client.get("/.well-known/oauth-protected-resource")).json()
+            assert prm["resource"] == "http://test/mcp"
+            assert prm["authorization_servers"] == ["http://test"]
+
+            asm = (await client.get("/.well-known/oauth-authorization-server")).json()
+            assert asm["authorization_endpoint"] == "http://test/oauth/authorize"
+            assert asm["token_endpoint"] == "http://test/oauth/token"
+            assert asm["registration_endpoint"] == "http://test/oauth/register"
+            assert "S256" in asm["code_challenge_methods_supported"]
+
+            # 3. Dynamic Client Registration (public PKCE client -> no client_secret forced)
+            reg = await client.post(
+                "/oauth/register",
+                json={
+                    "client_name": "Claude Web Connector",
+                    "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"],
+                    "token_endpoint_auth_method": "none",
+                },
+            )
+            assert reg.status_code == 201
+            client_id = reg.json()["client_id"]
+            assert "client_secret" not in reg.json()
+
+            # 4. Authorization Code + PKCE S256 (both login and demo modes)
+            verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+            challenge = (
+                base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+                .rstrip(b"=")
+                .decode("ascii")
+            )
+            auth_page = await client.get(
+                "/oauth/authorize",
+                params={
+                    "response_type": "code",
+                    "client_id": client_id,
+                    "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                    "state": "xyz123",
+                    "code_challenge": challenge,
+                    "code_challenge_method": "S256",
+                },
+            )
+            assert auth_page.status_code == 200
+            assert "Twiggy Genie" in auth_page.text
+
+            auth_post = await client.post(
+                "/oauth/authorize",
+                data={
+                    "mode": "demo",
+                    "client_id": client_id,
+                    "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                    "state": "xyz123",
+                    "code_challenge": challenge,
+                    "code_challenge_method": "S256",
+                    "scope": "mcp:tools",
+                },
+                follow_redirects=False,
+            )
+            assert auth_post.status_code == 302
+            loc = auth_post.headers["location"]
+            qs = parse_qs(urlsplit(loc).query)
+            assert qs["state"] == ["xyz123"]
+            code = qs["code"][0]
+
+            # Wrong verifier must be rejected
+            bad_tok = await client.post(
+                "/oauth/token",
+                data={
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                    "code_verifier": "wrong-verifier",
+                },
+            )
+            assert bad_tok.status_code == 400
+
+            # Correct verifier issues working /mcp Bearer token + refresh_token
+            ok_tok = await client.post(
+                "/oauth/token",
+                data={
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
+                    "code_verifier": verifier,
+                },
+            )
+            assert ok_tok.status_code == 200
+            tok_body = ok_tok.json()
+            access_token = tok_body["access_token"]
+            assert tok_body["token_type"] == "Bearer"
+
+            # Verify issued OAuth access_token works directly against /mcp!
+            mcp_init = await client.post(
+                "/mcp",
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Accept": "application/json, text/event-stream",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": {},
+                        "clientInfo": {"name": "claude-web", "version": "1.0"},
+                    },
+                },
+            )
+            assert mcp_init.status_code == 200
+

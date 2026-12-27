@@ -76,7 +76,6 @@ async def cancel_order(
 async def stream_order_events(
     order_id: str,
     token: str | None = Query(default=None),
-    db: AsyncSession = Depends(get_db),
 ) -> EventSourceResponse:
     """Live SSE order status stream (G3). Accepts ?token= query param for browser EventSource."""
     if not token:
@@ -91,14 +90,15 @@ async def stream_order_events(
             status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)
         ) from exc
 
-    user = await db.get(User, user_id)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found"
-        )
-
-    # Initial check before starting stream (handled by central CommerceError handler if invalid)
-    initial = await track_order_service(db, user, order_id)
+    factory = get_session_factory()
+    async with factory() as init_db:
+        user = await init_db.get(User, user_id)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found"
+            )
+        # Initial check released back to pool BEFORE starting long-lived SSE stream
+        initial = await track_order_service(init_db, user, order_id)
 
     poll_interval = max(2, min(5, get_settings().order_sim_step_seconds // 3))
 

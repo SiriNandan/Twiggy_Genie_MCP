@@ -47,7 +47,7 @@ const STARTER_PROMPTS = [
   "Order something spicy under ₹300 that arrives in 30 minutes",
   "Get me a comforting light Jain lunch",
   "Find top-rated South Indian tiffin near me",
-  "Order 8 paneer biryanis for the office",
+  "Order 10 Paneer Butter Masalas for the office",
 ];
 
 function extractPreviewFromTraces(
@@ -499,71 +499,99 @@ export default function ChatPanel({
                 )}
 
                 {/* Inline Bill Card with Confirm & Edit */}
-                {m.role === "assistant" && m.previewPayload && !streaming && (
-                  <div className="mt-3 rounded-2xl border border-ink/15 bg-surface p-3.5 shadow-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/10 pb-2">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-display text-sm font-bold text-ink">
-                            {m.previewPayload.restaurant?.name || "Bill preview"}
-                          </span>
-                          <span className="rounded-md bg-marigold/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-ink">
-                            Not ordered yet
-                          </span>
-                        </div>
-                        <div className="mt-0.5 text-[11px] tabular-nums text-ink/65">
-                          Subtotal ₹{m.previewPayload.subtotal} · Delivery{" "}
-                          {m.previewPayload.delivery_fee === 0
-                            ? "FREE"
-                            : `₹${m.previewPayload.delivery_fee}`}{" "}
-                          · GST ₹{m.previewPayload.taxes}
-                          {m.previewPayload.eta_minutes != null
-                            ? ` · ~${m.previewPayload.eta_minutes}m`
-                            : ""}
-                        </div>
-                      </div>
-                      <div className="font-display text-base font-bold tabular-nums text-ink">
-                        ₹{m.previewPayload.total_amount}
-                      </div>
-                    </div>
+                {m.role === "assistant" && m.previewPayload && !streaming && (() => {
+                  const previewCid = m.previewPayload.confirmation_id;
+                  const msgIdx = messages.findIndex((x) => x.id === m.id);
+                  const alreadyPlaced = messages
+                    .slice(msgIdx)
+                    .some((later) =>
+                      later.traces.some(
+                        (tr) =>
+                          tr.name === "place_order" &&
+                          tr.result &&
+                          !tr.result.isError &&
+                          !("error" in tr.result) &&
+                          typeof tr.result.id === "string"
+                      )
+                    );
 
-                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] text-ink/65">
-                        {m.previewPayload.requires_high_value_confirm
-                          ? "Above ₹2,000 — requires extra confirmation tick"
-                          : "Confirm to send this tiffin to the kitchen"}
-                      </span>
-
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setInput("Update my tiffin: ");
-                            inputRef.current?.focus();
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-ink/15 bg-steel/60 px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-steel"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (onOpenOrderPreview) {
-                              onOpenOrderPreview(m.previewPayload!);
-                            } else {
-                              sendMessage("yes");
-                            }
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-leaf px-3.5 py-1.5 text-xs font-bold text-on-leaf transition hover:opacity-95"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Confirm · ₹{m.previewPayload.total_amount}
-                        </button>
+                  return (
+                    <div className="mt-3 rounded-2xl border border-ink/15 bg-surface p-3.5 shadow-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/10 pb-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-display text-sm font-bold text-ink">
+                              {m.previewPayload.restaurant?.name || "Bill preview"}
+                            </span>
+                            {alreadyPlaced ? (
+                              <span className="rounded-md bg-leaf/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-leaf">
+                                Order placed
+                              </span>
+                            ) : (
+                              <span className="rounded-md bg-marigold/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-ink">
+                                Not ordered yet
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 text-[11px] tabular-nums text-ink/65">
+                            Subtotal ₹{m.previewPayload.subtotal} · Delivery{" "}
+                            {m.previewPayload.delivery_fee === 0
+                              ? "FREE"
+                              : `₹${m.previewPayload.delivery_fee}`}{" "}
+                            · GST ₹{m.previewPayload.taxes}
+                            {m.previewPayload.eta_minutes != null
+                              ? ` · ~${m.previewPayload.eta_minutes}m`
+                              : ""}
+                          </div>
+                        </div>
+                        <div className="font-display text-base font-bold tabular-nums text-ink">
+                          ₹{m.previewPayload.total_amount}
+                        </div>
                       </div>
+
+                      {!alreadyPlaced && (
+                        <div
+                          data-confirmation-id={previewCid}
+                          className="mt-2.5 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <span className="text-[11px] text-ink/65">
+                            {m.previewPayload.requires_high_value_confirm
+                              ? "Above ₹2,000 — requires extra confirmation tick"
+                              : "Confirm to send this tiffin to the kitchen"}
+                          </span>
+
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInput("Update my tiffin: ");
+                                inputRef.current?.focus();
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-ink/15 bg-steel/60 px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-steel"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (onOpenOrderPreview) {
+                                  onOpenOrderPreview(m.previewPayload!);
+                                } else {
+                                  sendMessage("yes");
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-leaf px-3.5 py-1.5 text-xs font-bold text-on-leaf transition hover:opacity-95"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Confirm · ₹{m.previewPayload.total_amount}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
             </div>
           ))

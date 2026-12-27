@@ -329,3 +329,39 @@ async def test_empty_search_diagnostics_report_filter_and_never_relax_safety(see
         assert "allergen" in (r_alg["empty_reason"] or "").lower()
         sugg_alg = (r_alg["suggestion"] or "").lower()
         assert "relax" not in sugg_alg and "disable" not in sugg_alg and "remove your allergen" not in sugg_alg
+
+
+@pytest.mark.asyncio
+async def test_dish_and_cuisine_matches_rank_above_synthetic_restaurant_names(seeded_engine):
+    app = create_app()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        # In Hyderabad, R070 is named "Biryani Hub 70" (cuisine="Healthy", rating=4.7);
+        # actual Biryani kitchens/dishes must rank ahead of synthetic restaurant names!
+        tok_hyd = (await client.post("/api/eval/token", json={"diet": "nonveg", "city": "Hyderabad"})).json()["token"]
+        res_biryani = (
+            await client.get(
+                "/api/restaurants",
+                params={"city": "Hyderabad", "query": "biryani"},
+                headers={"Authorization": f"Bearer {tok_hyd}"},
+            )
+        ).json()["restaurants"]
+        assert len(res_biryani) > 0
+        assert res_biryani[0]["cuisine"] == "Biryani"
+        assert res_biryani[0]["id"] != "R070"
+
+        # In Bengaluru, R031 is named "Biryani Express 31" (cuisine="Desserts", rating=4.7);
+        # "paneer biryani" must rank real Paneer dishes first instead of Desserts!
+        tok_blr = (await client.post("/api/eval/token", json={"diet": "nonveg", "city": "Bengaluru"})).json()["token"]
+        res_pb = (
+            await client.get(
+                "/api/restaurants",
+                params={"city": "Bengaluru", "query": "paneer biryani"},
+                headers={"Authorization": f"Bearer {tok_blr}"},
+            )
+        ).json()["restaurants"]
+        assert len(res_pb) > 0
+        assert res_pb[0]["id"] != "R031"
+        top_preview_names = " ".join(d["name"].lower() for d in res_pb[0]["matching_dishes_preview"])
+        assert "paneer" in top_preview_names
+

@@ -155,6 +155,11 @@ export default function HomePage() {
     });
   }, []);
 
+  const handleOrdersLoaded = useCallback((list: OrderState[]) => {
+    setOrders(list);
+    setActiveOrder((prev) => prev || list[0] || null);
+  }, []);
+
   async function handleOrderPlacedFromModal(placed: OrderState) {
     upsertOrder(placed);
     setConfirmModalOpen(false);
@@ -366,10 +371,7 @@ export default function HomePage() {
               orders={orders}
               activeOrderId={activeOrder?.id || null}
               onSessionsLoaded={setSessions}
-              onOrdersLoaded={(list) => {
-                setOrders(list);
-                if (!activeOrder && list.length > 0) setActiveOrder(list[0]);
-              }}
+              onOrdersLoaded={handleOrdersLoaded}
               onSelectSession={(sid) => {
                 setSessionId(sid);
                 setActiveTab("chat");
@@ -484,43 +486,38 @@ export default function HomePage() {
           </div>
 
           {/* Mobile Orders & Past Chats View */}
-          <div
-            className={
-              activeTab === "orders" ? "space-y-4 lg:hidden" : "hidden"
-            }
-          >
-            {activeOrder && (
-              <OrderTracker
-                order={activeOrder}
-                recentOrders={orders}
-                token={token}
-                onOrderUpdated={upsertOrder}
-                onSelectOrder={setActiveOrder}
-              />
-            )}
+          {activeTab === "orders" && (
+            <div className="space-y-4 lg:hidden">
+              {activeOrder && (
+                <OrderTracker
+                  order={activeOrder}
+                  recentOrders={orders}
+                  token={token}
+                  onOrderUpdated={upsertOrder}
+                  onSelectOrder={setActiveOrder}
+                />
+              )}
 
-            <HistorySidebar
-              token={token}
-              sessions={sessions}
-              activeSessionId={sessionId}
-              orders={orders}
-              activeOrderId={activeOrder?.id || null}
-              onSessionsLoaded={setSessions}
-              onOrdersLoaded={(list) => {
-                setOrders(list);
-                if (!activeOrder && list.length > 0) setActiveOrder(list[0]);
-              }}
-              onSelectSession={(sid) => {
-                setSessionId(sid);
-                setActiveTab("chat");
-              }}
-              onStartNewChat={() => {
-                setSessionId(null);
-                setActiveTab("chat");
-              }}
-              onSelectOrder={(ord) => setActiveOrder(ord)}
-            />
-          </div>
+              <HistorySidebar
+                token={token}
+                sessions={sessions}
+                activeSessionId={sessionId}
+                orders={orders}
+                activeOrderId={activeOrder?.id || null}
+                onSessionsLoaded={setSessions}
+                onOrdersLoaded={handleOrdersLoaded}
+                onSelectSession={(sid) => {
+                  setSessionId(sid);
+                  setActiveTab("chat");
+                }}
+                onStartNewChat={() => {
+                  setSessionId(null);
+                  setActiveTab("chat");
+                }}
+                onSelectOrder={(ord) => setActiveOrder(ord)}
+              />
+            </div>
+          )}
         </section>
 
         {/* Right 340px Tiffin Carrier & Active Order Column */}
@@ -542,13 +539,15 @@ export default function HomePage() {
               onErrorNotice={setUiNotice}
             />
 
-            <OrderTracker
-              order={activeOrder}
-              recentOrders={orders}
-              token={token}
-              onOrderUpdated={upsertOrder}
-              onSelectOrder={setActiveOrder}
-            />
+            {activeTab !== "orders" && (
+              <OrderTracker
+                order={activeOrder}
+                recentOrders={orders}
+                token={token}
+                onOrderUpdated={upsertOrder}
+                onSelectOrder={setActiveOrder}
+              />
+            )}
           </div>
         </aside>
       </main>

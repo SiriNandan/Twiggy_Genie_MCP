@@ -63,6 +63,13 @@ export default function HistorySidebar({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const onSessionsLoadedRef = React.useRef(onSessionsLoaded);
+  const onOrdersLoadedRef = React.useRef(onOrdersLoaded);
+  useEffect(() => {
+    onSessionsLoadedRef.current = onSessionsLoaded;
+    onOrdersLoadedRef.current = onOrdersLoaded;
+  }, [onSessionsLoaded, onOrdersLoaded]);
+
   const refreshAll = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -71,14 +78,14 @@ export default function HistorySidebar({
         fetchChatSessions(token),
         fetchOrders(token),
       ]);
-      onSessionsLoaded(sessRes.sessions || []);
-      onOrdersLoaded(ordRes.orders || []);
+      onSessionsLoadedRef.current(sessRes.sessions || []);
+      onOrdersLoadedRef.current(ordRes.orders || []);
     } catch (err) {
       setError(formatFriendlyError(err));
     } finally {
       setLoading(false);
     }
-  }, [token, onSessionsLoaded, onOrdersLoaded]);
+  }, [token]);
 
   useEffect(() => {
     refreshAll();

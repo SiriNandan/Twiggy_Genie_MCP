@@ -519,6 +519,30 @@ async def run_agent_turn_stream(
                 final_state = chunk
                 while emitted_events:
                     yield emitted_events.pop(0)
+
+            # If MAX_TOOL_ITERATIONS ended right on a tool-call proposal with empty final_text,
+            # perform one short tool-less synthesis step so the user always gets an accurate reply.
+            if not final_state["final_text"].strip() and (turn_deadline - time.monotonic()) > 3.0:
+                try:
+                    synth_resp = await _invoke_llm_step(
+                        llm,
+                        system_prompt=(
+                            system_prompt
+                            + "\nTool limit reached for this turn. Summarize what you found or staged accurately without calling more tools."
+                        ),
+                        contents=final_state["contents"],
+                        tools=[],
+                        deadline=turn_deadline,
+                    )
+                    if synth_resp.text.strip():
+                        final_state = {
+                            **final_state,
+                            "final_text": synth_resp.text.strip(),
+                            "input_tokens": final_state["input_tokens"] + synth_resp.input_tokens,
+                            "output_tokens": final_state["output_tokens"] + synth_resp.output_tokens,
+                        }
+                except LLMProviderError:
+                    pass
     except Exception as exc:
         while emitted_events:
             yield emitted_events.pop(0)
@@ -541,7 +565,17 @@ async def run_agent_turn_stream(
             detail=str(exc),
         ) from exc
 
-    reply_text = final_state["final_text"].strip() or "I've updated your order details. Let me know how you'd like to proceed!"
+    if final_state["final_text"].strip():
+        reply_text = final_state["final_text"].strip()
+    elif final_state["latest_order"]:
+        reply_text = f"Order {final_state['latest_order'].get('id', '')} is placed and on its way!"
+    elif final_state["preview_called_this_turn"] or cart_mutated_this_turn:
+        reply_text = "I've updated your tiffin—please review the bill preview and confirm when you're ready."
+    else:
+        reply_text = (
+            "I checked the nearby kitchens, and couldn't stage an exact match automatically. "
+            "Tap any dish card above to add it, or tell me which kitchen you'd like!"
+        )
 
     # Stream text chunks smoothly for SSE clients (G1)
     chunk_size = 48

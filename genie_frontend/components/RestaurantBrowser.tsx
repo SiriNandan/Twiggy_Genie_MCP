@@ -28,7 +28,7 @@ const CRAVING_CHIPS = [
   "Something spicy under ₹300 in 30 minutes",
   "Light Jain lunch without onion or garlic",
   "Crispy South Indian tiffin near me",
-  "Order 8 paneer biryanis for the office",
+  "Order 10 Paneer Butter Masalas for the office",
 ];
 
 export default function RestaurantBrowser({

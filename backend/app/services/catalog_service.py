@@ -393,27 +393,34 @@ async def search_restaurants_service(
                 eligible_dishes.append(d)
 
             match_score = 1
+            dish_overlap_by_id: dict[str, int] = {}
             if q_clean and _query_tokens(q_clean):
                 if strict:
-                    rest_match = _matches_query(q_clean, r.name, r.cuisine)
                     dish_matches = [
                         d
                         for d in eligible_dishes
                         if _matches_query(q_clean, d.name, r.cuisine)
                     ]
-                    if not rest_match and not dish_matches:
+                    rest_name_match = _matches_query(q_clean, r.name, r.cuisine)
+                    if not dish_matches and not rest_name_match:
                         continue
                     if dish_matches:
+                        match_score = 10
                         eligible_dishes = dish_matches
+                    else:
+                        match_score = 1
                 else:
-                    rest_overlap = _token_overlap_count(q_clean, r.name, r.cuisine)
+                    rest_overlap = _token_overlap_count(q_clean, r.name)
                     scored_dishes = [
                         (_token_overlap_count(q_clean, d.name, r.cuisine), d)
                         for d in eligible_dishes
                     ]
                     dish_matches = [d for sc, d in scored_dishes if sc > 0]
+                    for sc, d in scored_dishes:
+                        if sc > 0:
+                            dish_overlap_by_id[d.id] = sc
                     best_dish_overlap = max((sc for sc, _ in scored_dishes), default=0)
-                    match_score = max(rest_overlap, best_dish_overlap)
+                    match_score = (10 * best_dish_overlap) + rest_overlap
                     if match_score == 0:
                         continue
                     if dish_matches:
@@ -427,7 +434,9 @@ async def search_restaurants_service(
             if max_eta is not None and eta_min > max_eta:
                 continue
 
-            eligible_dishes.sort(key=lambda d: (-d.rating, d.price))
+            eligible_dishes.sort(
+                key=lambda d: (-dish_overlap_by_id.get(d.id, 0), -d.rating, d.price)
+            )
             preview = [
                 {
                     "id": d.id,

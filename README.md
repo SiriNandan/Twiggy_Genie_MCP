@@ -69,6 +69,7 @@ TwiggyGenie_mcp/
 ├── .env.example            # Safe backend environment variable template
 ├── render.yaml             # Render Blueprint deployment configuration
 ├── docker-compose.yml      # Local PostgreSQL + Backend container setup
+├── LICENSE                 # MIT License
 └── ARCHITECTURE.md         # System topology, Turn-Gate state diagram, ERD & guardrail design
 ```
 
@@ -241,3 +242,10 @@ AI coding assistants (Antigravity / Claude / Gemini) were used during developmen
 - **External MCP Host Confirmation UX Boundary:** Within Genie Web Chat, `graph.py` enforces in code (`is_clear_order_confirmation` + adjacent-turn preview check) that `place_order` cannot run in the same turn as `preview_order` or without an explicit user `"yes"`. When an **external** MCP client calls `/mcp` directly, the MCP server enforces a valid, unexpired, cart-version-matched, single-use `confirmation_id` from `preview_order` (and `high_value_confirmed=true` above ₹2,000), but cannot inspect the external host's chat UI to verify whether the external assistant paused for human input before calling `place_order`.
 - **Dataset City-Cuisine Distribution:** In the canonical 120-restaurant dataset, each city contains a specific subset of cuisines (for example, Bengaluru has `South Indian`, `North Indian`, `Chinese`, `Street Food`, and `Desserts`, while `Biryani` kitchens are located in `Mumbai`, `Hyderabad`, and `Chennai`). Genie surfaces `empty_reason` and safe alternatives when a cuisine isn't stocked in the active city.
 - **Single-Instance Rate Limiter:** `SlidingWindowRateLimiter` stores per-IP counters in process memory, which fits single-instance Render deployments with zero Redis dependency; multi-replica horizontal scaling would move rate-limit counters to Redis.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
+

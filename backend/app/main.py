@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
+import logging
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -85,6 +86,22 @@ def create_app() -> FastAPI:
         body = {"code": exc.code, "message": exc.message}
         return JSONResponse(
             status_code=exc.status_code,
+            content={**body, "detail": body},
+        )
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(
+        request: Request, exc: Exception
+    ) -> JSONResponse:
+        logging.getLogger("twiggy.api").exception(
+            "Unhandled error on %s %s", request.method, request.url.path
+        )
+        body = {
+            "code": "INTERNAL_ERROR",
+            "message": "Something went wrong on our server. Please try again.",
+        }
+        return JSONResponse(
+            status_code=500,
             content={**body, "detail": body},
         )
 

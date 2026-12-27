@@ -1,6 +1,6 @@
 "use client";
 
-import React, { FormEvent, useState } from "react";
+import React, { FormEvent, useEffect, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -20,6 +20,7 @@ import {
   formatFriendlyError,
   loginUser,
   registerUser,
+  wakeBackendHealth,
 } from "@/lib/api";
 import { VegMark } from "./DietaryIcons";
 import ThemeSwitcher from "./ThemeSwitcher";
@@ -42,6 +43,12 @@ const DIET_OPTIONS: {
   jain?: boolean;
 }[] = [
   {
+    id: "nonveg",
+    title: "All (Veg, Egg & Non-Veg)",
+    subtitle: "Show every dish across veg, egg, meat & seafood",
+    vegType: "nonveg",
+  },
+  {
     id: "veg",
     title: "Pure Veg",
     subtitle: "Strictly vegetarian dishes only",
@@ -59,12 +66,6 @@ const DIET_OPTIONS: {
     title: "Eggetarian",
     subtitle: "Vegetarian & egg dishes, no meat",
     vegType: "egg",
-  },
-  {
-    id: "nonveg",
-    title: "Non-Veg",
-    subtitle: "All dishes including meat & seafood",
-    vegType: "nonveg",
   },
 ];
 
@@ -96,6 +97,10 @@ export default function OnboardingView({
 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    wakeBackendHealth();
+  }, []);
 
   const parsedBudget =
     budget.trim() === "" ? null : Math.max(1, Math.round(Number(budget)));
@@ -234,6 +239,10 @@ export default function OnboardingView({
                   role="tab"
                   aria-selected={active}
                   onClick={() => {
+                    if (t.id === "register" && authTab !== "register") {
+                      setDiet("nonveg");
+                      setAllergens([]);
+                    }
                     setAuthTab(t.id);
                     setError(null);
                   }}
@@ -592,10 +601,31 @@ export default function OnboardingView({
                   </div>
 
                   <div>
-                    <div className="mb-1.5 text-xs font-semibold text-ink/75">
-                      Allergies to block
+                    <div className="mb-1.5 flex items-center justify-between text-xs font-semibold text-ink/75">
+                      <span>Allergies to block</span>
+                      {allergens.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setAllergens([])}
+                          className="text-[11px] font-semibold text-leaf hover:underline"
+                        >
+                          Clear all (None)
+                        </button>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        aria-pressed={allergens.length === 0}
+                        onClick={() => setAllergens([])}
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                          allergens.length === 0
+                            ? "border-leaf bg-leaf text-on-leaf"
+                            : "border-ink/15 bg-surface text-ink"
+                        }`}
+                      >
+                        None
+                      </button>
                       {SUPPORTED_ALLERGENS.map((alg) => {
                         const active = allergens.includes(alg);
                         return (

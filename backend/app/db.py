@@ -64,6 +64,7 @@ def build_engine(database_url: str) -> AsyncEngine:
                 "pool_recycle": 300,
                 "connect_args": {
                     "statement_cache_size": 0,
+                    "prepared_statement_cache_size": 0,
                     "prepared_statement_name_func": lambda: f"__asyncpg_{uuid.uuid4().hex}__",
                 },
             }

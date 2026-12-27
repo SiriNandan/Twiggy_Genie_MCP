@@ -37,3 +37,35 @@ def test_normalize_db_url_strips_supabase_pgbouncer_query_params():
     )
 
 
+@pytest.mark.asyncio
+async def test_postgres_engine_disables_both_asyncpg_and_sqlalchemy_prepared_statement_caches(monkeypatch):
+    import backend.app.db as db_mod
+    from backend.app.guardrails.diet import is_diet_compatible, normalize_diet
+
+    captured: dict = {}
+    real_create = db_mod.create_async_engine
+
+    def spy_create(url: str, **kwargs):
+        captured["url"] = url
+        captured["kwargs"] = kwargs
+        return real_create(url, **kwargs)
+
+    monkeypatch.setattr(db_mod, "create_async_engine", spy_create)
+    eng = db_mod.build_engine(
+        "postgresql://postgres.ref:secret@aws-0-us-east-2.pooler.supabase.com:6543/postgres"
+    )
+    try:
+        cargs = captured["kwargs"]["connect_args"]
+        assert cargs["statement_cache_size"] == 0
+        assert cargs["prepared_statement_cache_size"] == 0
+        assert callable(cargs["prepared_statement_name_func"])
+
+        assert normalize_diet("all") == "nonveg"
+        assert is_diet_compatible("all", "veg", False) is True
+        assert is_diet_compatible("all", "egg", False) is True
+        assert is_diet_compatible("all", "nonveg", False) is True
+    finally:
+        await eng.dispose()
+
+
+

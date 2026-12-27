@@ -35,7 +35,7 @@ const SHORT_DIET_LABELS: Record<DietType, string> = {
   veg: "Veg",
   jain: "Jain",
   eggetarian: "Egg",
-  nonveg: "Non-Veg",
+  nonveg: "All",
 };
 
 export default function ProfileBar({

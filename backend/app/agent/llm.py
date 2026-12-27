@@ -157,6 +157,10 @@ def estimate_cost_usd(input_tokens: int, output_tokens: int) -> float:
 
 def build_genai_client(settings: Settings) -> genai.Client:
     """Create a google-genai Client supporting both Gemini API key and GCP Vertex AI."""
+    http_opts = types.HttpOptions(
+        timeout=24000,
+        retry_options=types.HttpRetryOptions(attempts=1),
+    )
     provider = (settings.llm_provider or "gemini_api").strip().lower()
     if provider == "vertex_ai":
         creds = None
@@ -173,9 +177,13 @@ def build_genai_client(settings: Settings) -> genai.Client:
             project=settings.gcp_project_id or None,
             location=settings.gcp_location or "us-central1",
             credentials=creds,
+            http_options=http_opts,
         )
 
-    return genai.Client(api_key=(settings.gemini_api_key or "").strip() or "missing-gemini-api-key")
+    return genai.Client(
+        api_key=(settings.gemini_api_key or "").strip() or "missing-gemini-api-key",
+        http_options=http_opts,
+    )
 
 
 class GeminiChatModel:

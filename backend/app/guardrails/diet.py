@@ -7,7 +7,7 @@ def normalize_diet(diet: str) -> str:
         return "veg"
     if cleaned in ("egg", "eggetarian"):
         return "eggetarian"
-    if cleaned in ("nonvegetarian", "nonveg"):
+    if cleaned in ("nonvegetarian", "nonveg", "all", "any", "everything"):
         return "nonveg"
     return cleaned
 

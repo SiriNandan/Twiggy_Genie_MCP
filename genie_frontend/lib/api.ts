@@ -55,7 +55,7 @@ export const DIET_LABELS: Record<DietType, string> = {
   veg: "Pure Veg",
   jain: "Jain",
   eggetarian: "Eggetarian",
-  nonveg: "Non-Veg",
+  nonveg: "All (Veg & Non-Veg)",
 };
 
 export interface UserPreferences {
@@ -360,6 +360,12 @@ async function apiFetch<T>(
     throw new ApiError(msg, res.status, code);
   }
   return res.json() as Promise<T>;
+}
+
+export function wakeBackendHealth(): void {
+  fetch(`${API_BASE}/health`, { method: "GET" }).catch(() => {
+    // Silent background wakeup for cold-starting cloud instances
+  });
 }
 
 export async function createDemoToken(params: {

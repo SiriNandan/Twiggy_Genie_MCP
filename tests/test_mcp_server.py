@@ -317,7 +317,15 @@ async def test_mcp_oauth21_discovery_dcr_pkce_s256_flow(seeded_engine):
             assert asm["registration_endpoint"] == "http://test/oauth/register"
             assert "S256" in asm["code_challenge_methods_supported"]
 
-            # 3. Dynamic Client Registration (public PKCE client -> no client_secret forced)
+            # 3. Dynamic Client Registration (empty body + public PKCE client -> no client_secret forced)
+            reg_empty = await client.post(
+                "/oauth/register",
+                headers={"Content-Type": "application/json"},
+                content=b"",
+            )
+            assert reg_empty.status_code == 201
+            assert reg_empty.json()["client_id"].startswith("twiggy_mcp_")
+
             reg = await client.post(
                 "/oauth/register",
                 json={

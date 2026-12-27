@@ -133,7 +133,10 @@ async def oauth_authorization_server_metadata(request: Request) -> dict[str, Any
 
 @router.post("/oauth/register", status_code=status.HTTP_201_CREATED)
 async def oauth_dynamic_client_register(request: Request) -> dict[str, Any]:
-    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
     if not isinstance(body, dict):
         body = {}
 
@@ -329,7 +332,10 @@ async def oauth_authorize_post(
 async def oauth_token_exchange(request: Request) -> JSONResponse:
     ctype = (request.headers.get("content-type") or "").lower()
     if "application/json" in ctype:
-        raw = await request.json()
+        try:
+            raw = await request.json()
+        except Exception:
+            raw = {}
         data = raw if isinstance(raw, dict) else {}
     else:
         form = await request.form()

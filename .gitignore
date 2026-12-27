@@ -19,8 +19,10 @@ genie_frontend/.env.local
 *.sqlite
 *.sqlite3
 
-# SDD scratch ledger
+# SDD scratch ledger & local agent studio caches
 .superpowers/
+.langgraph_api/
+evals/results/latest.json
 
 # Raw downloaded archive (dataset/ holds the clean canonical files)
 1797832421911-twiggy_genie_v1.zip

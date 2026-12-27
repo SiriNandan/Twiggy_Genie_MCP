@@ -20,7 +20,7 @@ from backend.app.db import Base, get_engine, get_session_factory
 from backend.app.mcp_server.server import create_mcp_http_bundle
 from backend.app.models import Restaurant
 from backend.app.services.cart_service import CommerceError
-from backend.seed.seed_db import seed_database
+from backend.seed.seed_db import ensure_demo_users, seed_database
 
 
 class _MCPPathDispatchMiddleware:
@@ -52,6 +52,8 @@ def create_app() -> FastAPI:
             count = await session.scalar(select(func.count()).select_from(Restaurant))
             if (count or 0) == 0 and settings.dataset_path.exists():
                 await seed_database(session, settings.dataset_path)
+            else:
+                await ensure_demo_users(session)
         async with mcp_starlette.router.lifespan_context(mcp_starlette):
             yield
 

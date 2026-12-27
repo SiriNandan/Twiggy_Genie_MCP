@@ -1,7 +1,0 @@
-{
-  "dependencies": ["."],
-  "graphs": {
-    "twiggy_genie": "./backend/app/agent/studio.py:graph"
-  },
-  "env": ".env"
-}

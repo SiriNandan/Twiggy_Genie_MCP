@@ -7,7 +7,60 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.config import get_settings
 from backend.app.db import Base, get_engine, get_session_factory
-from backend.app.models import Dish, Restaurant
+from backend.app.models import Dish, Restaurant, User
+from backend.app.services.auth_service import hash_password, resolve_city_defaults
+
+DEMO_REVIEWER_ACCOUNTS: tuple[dict[str, object], ...] = (
+    {
+        "email": "veg.demo@twiggy.in",
+        "name": "Veg Reviewer",
+        "diet": "veg",
+        "allergens": ["peanut"],
+        "city": "Bengaluru",
+        "budget": 500,
+    },
+    {
+        "email": "all.demo@twiggy.in",
+        "name": "All-Diet Reviewer",
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Bengaluru",
+        "budget": 800,
+    },
+)
+DEMO_REVIEWER_PASSWORD = "TwiggyDemo123"
+
+
+async def ensure_demo_users(session: AsyncSession) -> None:
+    """Idempotently provision reviewer demo accounts without overwriting user edits."""
+    emails = [str(item["email"]) for item in DEMO_REVIEWER_ACCOUNTS]
+    existing = set(
+        (await session.scalars(select(User.email).where(User.email.in_(emails)))).all()
+    )
+    missing = [item for item in DEMO_REVIEWER_ACCOUNTS if item["email"] not in existing]
+    if not missing:
+        return
+
+    pwd_hash = hash_password(DEMO_REVIEWER_PASSWORD)
+    for spec in missing:
+        city, lat, lng, address = resolve_city_defaults(str(spec["city"]))
+        session.add(
+            User(
+                email=str(spec["email"]),
+                password_hash=pwd_hash,
+                name=str(spec["name"]),
+                diet=str(spec["diet"]),
+                allergens=list(spec["allergens"]),  # type: ignore[arg-type]
+                city=city,
+                lat=lat,
+                lng=lng,
+                delivery_address=address,
+                budget=int(spec["budget"]),  # type: ignore[arg-type]
+                preferences={},
+                is_eval_user=False,
+            )
+        )
+    await session.commit()
 
 
 async def seed_database(session: AsyncSession, dataset_dir: Path) -> dict[str, int]:
@@ -89,6 +142,7 @@ async def seed_database(session: AsyncSession, dataset_dir: Path) -> dict[str, i
         session.add_all(new_dishes)
 
     await session.commit()
+    await ensure_demo_users(session)
     return {"restaurants": len(restaurants_data), "dishes": len(dishes_data)}
 
 

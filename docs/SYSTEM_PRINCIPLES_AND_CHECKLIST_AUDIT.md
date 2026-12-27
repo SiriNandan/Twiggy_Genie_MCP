@@ -15,17 +15,17 @@ Twiggy Genie is built around a strong architectural invariant: **both external M
 | 3 | **Codebase & Service-Layer Design** | ✅ Complete (8/8) | Clean `api -> services -> guardrails -> models` layering; centralized `@app.exception_handler(CommerceError)` in `main.py` (`P0.6`) + typed `CallToolResult(is_error=True)` MCP errors (`P0.4`). |
 | 4 | **Database Schema, ERD & Transactions** | ✅ Strong (12/13), ⚠️ 1 Optional | Normalized 10-table schema, composite indexes, `OrderItem.unit_price` historical snapshots, PgBouncer transaction-pooler tuning; uses idempotent `Base.metadata.create_all` (no schema alterations needed for P0–P3). |
 | 5 | **REST API Architecture** | ✅ Strong (10/11) | Clean REST resources, Pydantic v2 validation, JWT auth, central `CommerceError` `{code, message}` handler (`P0.6`), and per-IP sliding-window rate limiting on `/api/auth/register`, `/api/auth/login`, `/api/chat*`, and `/api/eval/token` (`P0.6`). |
-| 6 | **MCP Host, Client & Server** | ✅ Complete (14/14) | Stateless Streamable HTTP `/mcp`, Bearer JWT via `ContextVar`, exact 8 tools with full Pydantic `outputSchema` & `isError=True` (`P0.4`), localhost regex CORS + `Mcp-Session-Id` verified live with `@modelcontextprotocol/inspector` (`P0.1`, `P0.4`). |
+| 6 | **MCP Host, Client & Server** | ✅ Complete (14/14) | Stateless Streamable HTTP `/mcp`, Bearer JWT + OAuth 2.1 PKCE/DCR (`oauth.py`), exact 8 tools with full Pydantic `outputSchema` & `isError=True` (`P0.4`), verified live with MCP Inspector, Claude Web, and ChatGPT (`P0.1`, `P0.4`, `d0a8770`). |
 | 7 | **Agent Orchestration & Memory** | ✅ Complete (16/16) | LangGraph `agent <-> tools` loop (`60s` turn cap), payload compaction (`<=5` kitchens, `<=20` menu dishes, `P0.3`), adjacent-turn `is_clear_order_confirmation` gate + ID pinning (`P0.5`), failed-turn cart retry (`P0.3`), hardened English/Hinglish prompt (`P0.6`). |
 | 8 | **Commerce Domain & Guardrails** | ✅ Complete (14/14) | 7-group allergen synonym + dish-name fallback (`P0.6`), Diet/Jain matrix, spice-phrase & `max_total` all-in budget parser + `empty_reason` (`P0.2`), canonical `dist_km * 2.2` Haversine ETA (`P0.7`), time-based status simulator, `PLACED`/`ACCEPTED` cancel rule. |
 | 9 | **Security & Trust Boundaries** | ✅ Complete (14/14) | `bcrypt` hashing, HS256 JWT, `user_id` scoping everywhere, regex sanitizer stripping all 8 dataset prompt injections, profile-locked delivery address, sanitized chat/SSE errors (never `str(exc)`, `P0.3`), auth & chat rate limits (`P0.6`). |
 | 10 | **ACID, Locking & Confirmation Flow** | ✅ Complete (19/19) | Cryptographic `conf_<token>`, 10-min TTL, bound to `(user_id, cart_id, cart.version)`, atomic conditional `UPDATE ... WHERE used_at IS NULL` (`rowcount == 1`), optimistic cart-version check on order commit, explicit `rollback()`. |
 | 11 | **Performance, Scaling & Resilience** | ✅ Strong (18/21) | Async I/O throughout, bounded asyncpg pool, `ms`/`s` retry-delay parser + jittered `429`/`503` backoff across Gemini & OpenAI-compatible providers, `>15s` & daily-quota fast exit, `FallbackChatModel`, and `60s` turn deadline (`P0.3`). *(Catalog caching & circuit breaker explicitly out of scope unless requested.)* |
 | 12 | **Events, Simulator & Streaming** | ✅ Solid (7/8) | SSE chat token/tool streaming (`/api/chat/stream` with sanitized error events) and SSE order tracking (`/api/orders/{id}/events`) backed by deterministic elapsed-time progression. |
-| 13 | **Frontend Architecture & UX** | 🔄 Next Up (`P1`) | Functional Next.js 15 App Router with SSE streaming, live cart sync, and friendly rate-limit handling (`P0.3`); scheduled for **P1 Redesign ("The Tiffin Counter")** (leaf-green/marigold/steel palette, stacked tiffin cart, 3-pane desktop + 360px mobile pass). |
+| 13 | **Frontend Architecture & UX** | ✅ Complete (`P1`) | Redesigned Next.js 15 App Router ("Bengaluru Tiffin Counter"): leaf-green/marigold/steel palette, stacked steel tiffin cart, 3-pane desktop + `360px` mobile layout, always-reachable `HistorySidebar.tsx`, inline bill preview, and 5-step SSE `OrderTracker.tsx` (`e0a64dc`). |
 | 14 | **Observability, Logging & Telemetry** | ✅ Scoped & Safe | Scrubbed provider error logging (`scrub_provider_detail`), session & tool traces, token/cost estimation (`$0.30/$2.50` per 1M for Gemini 3.5 Flash-Lite). *(Persistent credit ledger/telemetry bar explicitly out of scope per locked spec.)* |
-| 15 | **Testing & Automated Evaluation** | ✅ Complete (20/20) | **43 passing async pytest cases** across 8 test modules + committed 25-intent `baseline.json` (`56.0%`, `1` violation) and `after_p03.json` (`76.0%`, **`0` violations**) (`P0.1`–`P0.7`). |
-| 16 | **DevOps, Deployment & Docs** | 🔄 Finishing (`P0.8`, `P3`) | `Dockerfile`, `docker-compose.yml`, `render.yaml`, `amplify.yml`, `/health`, updated `README.md`, `ARCHITECTURE.md`, and `docs/WORK_LOG_AND_CHANGELOG.md`; remaining: `P0.8` live check, `P2` Hinglish bonus evals, `P3` final submission check. |
+| 15 | **Testing & Automated Evaluation** | ✅ Complete (20/20) | **48 passing async pytest cases** across 8 test modules + committed 25-intent `baseline.json` (`56.0%`, `1` violation) and `after_p03.json` (`76.0%`, **`0` violations**) (`P0.1`–`P3`). |
+| 16 | **DevOps, Deployment & Docs** | ✅ Complete (`P0.8`, `P3`) | Live on Vercel + Render + Supabase (`:6543` Pooler with `prepared_statement_cache_size=0`), `Dockerfile`, `docker-compose.yml`, `render.yaml`, `.env.example`, `/health`, finalized `README.md`, `ARCHITECTURE.md`, and `docs/WORK_LOG_AND_CHANGELOG.md`. |
 
 ---
 
@@ -509,7 +509,7 @@ stateDiagram-v2
 | **Error tracking & API latency monitoring** | ❌ Missing | No timing middleware (`X-Process-Time-Ms`), error counter metrics, or Sentry/OpenTelemetry hook. |
 | **LLM token usage & LLM cost tracking** | ⚠️ Calculated Ephemerally; Needs Persistence & Provider Pricing | `graph.py` sums `input_tokens` and `output_tokens` across tool iterations and computes `estimated_cost_usd` in the SSE `done` event. **Gaps**: (1) `llm.py` hardcodes Gemini 2.5 Flash pricing (`$0.30/$2.50` per 1M) even when `llm_provider` is `groq` or `openrouter`; (2) `usage` + context window size + remaining test credits are **not saved** on `ChatMessage` or `User` in the DB, nor shown under chat messages in the UI. |
 | **Order lifecycle monitoring & Performance metrics** | ⚠️ Eval-Only | `evals/run_evals.py` reports latency, tool count, and cost for batch runs, but live runtime `/metrics` or `/api/usage` telemetry endpoints are not exposed yet. |
-| **Debugging and tracing** | ✅ Good Dev Ergonomics | Includes `backend/app/agent/studio.py` + `langgraph.json` for LangGraph Studio inspection and `"Dev JSON"` toggle in `ChatPanel.tsx`. |
+| **Debugging and tracing** | ✅ Good Dev Ergonomics | Expandable one-line MCP step summaries + `"Dev JSON"` toggle in `ToolTrace.tsx` / `ChatPanel.tsx` and persisted `ChatMessage.tool_calls` traces. |
 
 ---
 
@@ -565,21 +565,6 @@ stateDiagram-v2
 
 ---
 
-## 5. Active Execution Roadmap (Updated 2026-12-24)
+## 5. Final Production Status (Updated 2026-12-27)
 
-See [WORK_LOG_AND_CHANGELOG.md](WORK_LOG_AND_CHANGELOG.md) for the complete task-by-task log of `P0.1`–`P0.7`.
-
-1. **Completed (`P0.1`–`P0.7`):**
-   - `P0.1` Baseline 25-intent run (`baseline.json`: `56.0%`, `1` violation) & localhost regex CORS for MCP Inspector (`e122ae3`).
-   - `P0.2` Spice/negation phrase mapping (`"not very spicy"` -> `max_spice=2`, `"spicy"`/`"teekha"` -> `min_spice=3`), all-in `max_total` budget enforcement across search & menu, and `empty_reason` + safe `suggestion` (`d7d0560`).
-   - `P0.3` `ms`/`s` retry-delay parser, jittered `429`/`503` backoff across Gemini & OpenAI-compatible models, `>15s` & daily-quota fast exit, `FallbackChatModel`, `60s` per-turn deadline, LLM payload compaction (`<=5` kitchens, `<=20` menu dishes), sanitized chat/SSE errors, failed-turn cart retry, and 25-intent rerun (`after_p03.json`: `76.0%`, `0` violations).
-   - `P0.4` Concrete Pydantic `outputSchema` models and `CallToolResult(is_error=True)` across all 8 MCP tools, verified in MCP Inspector.
-   - `P0.5` Adjacent-turn `is_clear_order_confirmation` gate and `confirmation_id` pinning in `graph.py`.
-   - `P0.6` Dataset allergen verification + `gluten` fallback, compact hardened `prompts.py`, central `CommerceError` handler in `main.py`, per-IP rate limiting on `/api/auth/*` and `/api/chat*`, and expanded guardrail/security test suite (`43 passed`).
-   - `P0.7` Canonical Haversine ETA reconciliation (`prep_minutes + max(5, round(dist_km * 2.2))`) across code, docs, and tests.
-2. **Remaining Tasks (In Order):**
-   - **`P0.8` Live Deployment Verification:** Update `render.yaml` (`GEMINI_MODEL: gemini-3.5-flash-lite`) + add root `.env.example`, push, and verify cold start, incognito web flow, and live HTTPS `/mcp`.
-   - **`P1` Frontend Redesign (*"The Tiffin Counter"*):** 7-step Bengaluru food-ordering UI redesign in `genie_frontend/` (leaf green `#14532D`, marigold `#F5A300`, steel `#E7ECEA`, chilli `#C62828`, Bricolage Grotesque + Figtree, stacked steel tiffin cart, 3-pane desktop + `360px` mobile pass, always-reachable `HistorySidebar.tsx`, local cuisine/dish artwork, full empty/error/offline/rate-limited/expired states).
-   - **`P2` Bonus — Hinglish Ordering:** End-to-end Hinglish ordering (`"kuch teekha, 300 ke andar"`) + Hinglish eval cases with identical hard guardrails.
-   - **`P3` Submission Packaging:** Finalize `README.md` & `ARCHITECTURE.md`, record real MCP client test steps, and scan git history for secrets.
-   - *(Explicitly out of scope unless requested: credit ledger/telemetry bar, OAuth, tokens in URLs, catalog caching, circuit breaker, CI, voice, group orders.)*
+See [WORK_LOG_AND_CHANGELOG.md](WORK_LOG_AND_CHANGELOG.md) for the complete task-by-task log through live cloud deployment (`P0.8`), the Bengaluru Tiffin Counter frontend (`P1`), MCP OAuth 2.1 + DCR (`d0a8770`), and final submission polish (`P3`). All **48 async pytest cases** and the Next.js 15 production build pass cleanly with zero secret leaks across git history.

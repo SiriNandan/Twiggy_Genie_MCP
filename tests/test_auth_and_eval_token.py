@@ -100,3 +100,31 @@ async def test_missing_or_bad_token_returns_401(async_engine):
             "/api/auth/me", headers={"Authorization": "Bearer invalid.jwt.token"}
         )
         assert r2.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_seeded_demo_reviewer_accounts_login(seeded_engine):
+    app = create_app()
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            veg_login = await client.post(
+                "/api/auth/login",
+                json={"email": "veg.demo@twiggy.in", "password": "TwiggyDemo123"},
+            )
+            assert veg_login.status_code == 200
+            veg_user = veg_login.json()["user"]
+            assert veg_user["diet"] == "veg"
+            assert veg_user["allergens"] == ["peanut"]
+            assert veg_user["city"] == "Bengaluru"
+
+            all_login = await client.post(
+                "/api/auth/login",
+                json={"email": "all.demo@twiggy.in", "password": "TwiggyDemo123"},
+            )
+            assert all_login.status_code == 200
+            all_user = all_login.json()["user"]
+            assert all_user["diet"] == "nonveg"
+            assert all_user["allergens"] == []
+            assert all_user["city"] == "Bengaluru"
+
